@@ -10,6 +10,33 @@ LuxGram – неофициальный клиент Telegram. Всё в нём �
 
 > **Эту версию ещё ни разу не запускали на айфоне.** У автора нет мака. Код написан поверх Telegram для iOS 13.5, его ещё нужно собрать и проверить. Если ты это сделаешь, открой issue и расскажи, что получилось.
 
+## Поставить
+
+Нужны iPhone с iOS 15 или новее (iPhone 6s и все новее), компьютер на один раз и Apple ID, подойдёт бесплатный. Если на странице [Releases](https://github.com/LumixX-Mensy/LuxGram-iOS/releases) пусто, готовой сборки ещё нет.
+
+**Один раз на компьютере с Windows**
+
+1. Поставь [iTunes с сайта Apple](https://www.apple.com/itunes/download/win64): без него компьютер не видит iPhone.
+2. Поставь [iloader](https://github.com/nab138/iloader/releases/latest). Эту программу советует сам [SideStore](https://docs.sidestore.io/docs/installation/prerequisites).
+3. Подключи iPhone кабелем и нажми на нём «Доверять».
+4. В iloader войди в Apple ID, выбери iPhone и нажми «SideStore (Стабильная)».
+
+**На iPhone**
+
+1. Настройки → Основные → VPN и управление устройством: нажми на свой Apple ID и «Доверять».
+2. Настройки → Конфиденциальность и безопасность → «Режим разработчика» (iOS 16 и новее): включи. iPhone перезагрузится.
+3. Поставь [LocalDevVPN](https://apps.apple.com/app/localdevvpn/id6755608044) из App Store, открой его и нажми Connect.
+4. Открой SideStore, войди в тот же Apple ID, на вкладке My Apps нажми «7 DAYS».
+5. На вкладке Sources нажми «+» и вставь адрес:
+
+```
+https://raw.githubusercontent.com/LumixX-Mensy/LuxGram-iOS/updates/apps.json
+```
+
+6. Нажми на LuxGram и поставь его. Новые версии потом появятся там же.
+
+С бесплатным Apple ID программу нужно продлевать раз в семь дней: включи LocalDevVPN, открой SideStore и нажми Refresh All. Уведомления в закрытую программу с бесплатным Apple ID не приходят, это ограничение Apple. Виджеты и меню «Поделиться» в этой сборке тоже не работают.
+
 ## Что умеет
 
 **Приватность**

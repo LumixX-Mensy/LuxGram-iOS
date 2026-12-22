@@ -10,6 +10,33 @@ Other versions: [Android](https://github.com/LumixX-Mensy/LuxGram-Android), [Win
 
 > **This version has never been run on an iPhone.** The author has no Mac. The code is written on top of Telegram for iOS 13.5 and still has to be built and tried. If you do that, please open an issue and tell what happened.
 
+## Install
+
+You need an iPhone with iOS 15 or later (iPhone 6s and newer), a computer for the first time only and an Apple ID, a free one will do. If the page [Releases](https://github.com/LumixX-Mensy/LuxGram-iOS/releases) is empty, there is no finished build yet.
+
+**Once, on a Windows computer**
+
+1. Install [iTunes from Apple](https://www.apple.com/itunes/download/win64): without it the computer does not see the iPhone.
+2. Install [iloader](https://github.com/nab138/iloader/releases/latest). [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) itself recommends it.
+3. Connect the iPhone with a cable and tap Trust on it.
+4. Sign in to iloader with your Apple ID, choose the iPhone and press SideStore (Stable).
+
+**On the iPhone**
+
+1. Settings → General → VPN & Device Management: tap your Apple ID, then Trust.
+2. Settings → Privacy & Security → Developer Mode (iOS 16 and later): turn it on. The iPhone restarts.
+3. Install [LocalDevVPN](https://apps.apple.com/app/localdevvpn/id6755608044) from the App Store, open it and tap Connect.
+4. Open SideStore, sign in with the same Apple ID and tap 7 DAYS on the tab My Apps.
+5. On the tab Sources tap + and paste this address:
+
+```
+https://raw.githubusercontent.com/LumixX-Mensy/LuxGram-iOS/updates/apps.json
+```
+
+6. Tap LuxGram and install it. New versions appear in the same place.
+
+With a free Apple ID the app has to be renewed every seven days: turn on LocalDevVPN, open SideStore and tap Refresh All. Apple does not deliver notifications to a closed app with a free Apple ID. Widgets and the Share menu do not work in this build either.
+
 ## Features
 
 **Privacy**
