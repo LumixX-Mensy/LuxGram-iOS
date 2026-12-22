@@ -14,10 +14,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir log && cd log && git init -q
-          for again in 1 2 3 4 5 6; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/158107155122/logs" > all.txt || true
-            [ -s all.txt ] && break; sleep 10
-          done
+          L="https://api.github.com/repos/$GITHUB_REPOSITORY/actions/jobs/158107155122/logs"
+          { gh --version | head -1; echo "gh api:"; } > how.txt
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/158107155122/logs" > all.txt 2>> how.txt || true
+          wc -c < all.txt >> how.txt
+          if [ ! -s all.txt ]; then
+            curl -sL -w 'curl: %{http_code} %{num_redirects} %{size_download} %{content_type}\n' -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -o all.txt "$L" >> how.txt 2>&1 || true
+          fi
+          if [ ! -s all.txt ]; then
+            gh run view --repo "$GITHUB_REPOSITORY" --job 158107155122 --log > all.txt 2>> how.txt || true
+            echo "gh run view: $(wc -c < all.txt)" >> how.txt
+          fi
           tail -c 3000000 all.txt > "job-158107155122.txt"; rm all.txt; git add -A
           git -c user.name=ci -c user.email=ci@example.com commit -qm "log of job 158107155122"
           git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ci-log
