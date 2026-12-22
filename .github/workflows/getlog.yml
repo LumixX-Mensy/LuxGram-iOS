@@ -1,0 +1,23 @@
+name: Log
+on:
+  push:
+    branches: [ci-getlog]
+jobs:
+  log:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir log && cd log && git init -q
+          for again in 1 2 3 4 5 6; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/158107155122/logs" > all.txt || true
+            [ -s all.txt ] && break; sleep 10
+          done
+          tail -c 3000000 all.txt > "job-158107155122.txt"; rm all.txt; git add -A
+          git -c user.name=ci -c user.email=ci@example.com commit -qm "log of job 158107155122"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ci-log
