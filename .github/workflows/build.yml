@@ -156,7 +156,11 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" > all.json
           jq -r '.jobs[] | "\(.name): \(.conclusion) \(.started_at) \(.completed_at)", (.steps[] | "   \(.number) \(.name): \(.conclusion) \(.started_at) \(.completed_at)")' all.json > jobs.txt
           jq -r '.jobs[] | select(.conclusion != "skipped" and .conclusion != null) | .id' all.json | while read -r id; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > "job-$id.txt" || true
+            for again in 1 2 3 4 5 6 7 8; do # GitHub needs a moment after the end of a job, until then the log is empty.
+              # Not with "gh api": it refuses texts with colours since version 2.107.
+              curl -sfL -H "Authorization: Bearer $GH_TOKEN" -o "job-$id.txt" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" || touch "job-$id.txt"
+              [ -s "job-$id.txt" ] && break; sleep 10
+            done
             tail -c 3000000 "job-$id.txt" > cut && mv cut "job-$id.txt"
           done
           rm all.json; git add -A

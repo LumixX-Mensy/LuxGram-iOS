@@ -36,8 +36,10 @@ func luxReadAfterSending(account: Account, peerId: PeerId) {
     guard settings.hideRead, settings.readAfterSend, peerId.namespace != Namespaces.Peer.SecretChat else {
         return
     }
+    guard let stateManager = account.stateManager else {
+        return
+    }
     let network = account.network
-    let stateManager = account.stateManager
     let signal = account.postbox.transaction { transaction -> (peer: Peer, maxId: Int32)? in
         guard let peer = transaction.getPeer(peerId), let states = transaction.getPeerReadStates(peerId) else {
             return nil
