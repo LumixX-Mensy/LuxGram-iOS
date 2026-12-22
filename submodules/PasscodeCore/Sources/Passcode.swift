@@ -30,6 +30,7 @@ public final class PasscodeEnvironment: @unchecked Sendable {
     private var configuration: PasscodeConfiguration?
     private var resolvePrivateAccessGroup: (() -> String?)?
     private var resolvedPrivateAccessGroup: String?
+    private var sharesNothing: Bool?
 
     init() {
         
@@ -71,8 +72,23 @@ public final class PasscodeEnvironment: @unchecked Sendable {
 
     public func sharedAccessGroup() throws -> String {
         self.mutex.lock()
-        defer { self.mutex.unlock() }
-        guard let configuration = self.configuration else { throw PasscodeError.unavailable }
+        guard let configuration = self.configuration else {
+            self.mutex.unlock()
+            throw PasscodeError.unavailable
+        }
+        #if !os(macOS)
+        // An app that is installed with a free Apple ID may have no group with its extensions, and the keychain refuses such a group.
+        // The passcode stays in the place of the app itself then.
+        if configuration.processRole == .mainApp {
+            let sharesNothing = self.sharesNothing ?? (FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: configuration.appGroupIdentifier) == nil)
+            self.sharesNothing = sharesNothing
+            if sharesNothing {
+                self.mutex.unlock()
+                return try self.privateAccessGroup()
+            }
+        }
+        #endif
+        self.mutex.unlock()
         return configuration.appGroupIdentifier
     }
 

@@ -1,4 +1,5 @@
-# Builds LuxGram for iPhone. With the secrets API_ID and API_HASH the finished file is at the bottom of the page of the run.
+# Builds LuxGram for iPhone. With the secrets API_ID and API_HASH the finished file comes out on the page "Releases",
+# in a fork it is at the bottom of the page of the run.
 # Without them the sources are only checked: they are built, and there is no file.
 name: Build
 
@@ -9,7 +10,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: build
+  group: build-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -17,6 +18,8 @@ permissions:
 
 jobs:
   build:
+    outputs:
+      ready: ${{ steps.keys.outputs.ready }}
     # A closed repository has only a few free minutes a month, and a Mac counts ten times. There it starts by hand only.
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
     runs-on: xcode-27
@@ -76,7 +79,13 @@ jobs:
             --configuration=release_arm64 \
             --buildNumber=$((100000 + GITHUB_RUN_NUMBER)) \
             --outputBuildArtifactsPath=build/artifacts
-          mv build/artifacts/Telegram.ipa build/artifacts/LuxGram.ipa
+          # A free Apple ID may hold only ten names of apps, and every extension takes one of them. Without extensions LuxGram takes a single one.
+          # The signature does not matter: SideStore, AltStore and Sideloadly make a new one for each person.
+          mkdir unpacked && cd unpacked
+          unzip -q ../build/artifacts/Telegram.ipa
+          rm -rf Payload/*.app/PlugIns Payload/*.app/Extensions Payload/*.app/Watch
+          zip -qry ../build/artifacts/LuxGram.ipa Payload
+          ls -la ../build/artifacts/LuxGram.ipa
 
       - uses: actions/upload-artifact@v4
         if: steps.keys.outputs.ready == 'true'
@@ -84,3 +93,26 @@ jobs:
           name: LuxGram
           path: build/artifacts/LuxGram.ipa
           if-no-files-found: error
+
+  release:
+    name: Give it to everybody
+    needs: build
+    if: needs.build.outputs.ready == 'true' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github
+            Telegram/Telegram-iOS/LuxViolet.alticon
+      - uses: actions/download-artifact@v5
+        with:
+          name: LuxGram
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export NEWS="$(git log -1 --format=%b | sed '/^Co-Authored-By:/d')"
+          python3 .github/scripts/publish.py LuxGram.ipa "$GITHUB_RUN_NUMBER"
