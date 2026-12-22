@@ -1,0 +1,140 @@
+# Builds LuxGram for iPhone. With the secrets API_ID and API_HASH the finished file comes out on the page "Releases",
+# in a fork it is at the bottom of the page of the run.
+# Without them you get a file without keys. It starts to work after build-system/luxgram/keys.py has put your keys into it.
+name: Build
+
+# GitHub does not start this after a push that replaces the whole history. Then press Run workflow on the page Actions.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'LICENSE']
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    outputs:
+      ready: ${{ steps.keys.outputs.ready }}
+    # A closed repository has only a few free minutes a month, and a Mac counts ten times. There it starts by hand only.
+    if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
+    runs-on: xcode-27
+    timeout-minutes: 350
+
+    steps:
+      - id: keys
+        name: Look for the keys
+        env:
+          READY: ${{ secrets.API_ID != '' && secrets.API_HASH != '' }}
+        run: |
+          echo "ready=$READY" >> "$GITHUB_OUTPUT"
+          [ "$READY" = true ] || echo "::notice::There are no keys, so the file comes out without them. For a finished file add the secrets API_ID and API_HASH in Settings - Secrets and variables - Actions. You get them at https://my.telegram.org"
+
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          fetch-depth: 1
+
+      - name: Choose Xcode
+        run: |
+          XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
+          sudo xcode-select -s "/Applications/Xcode_$XCODE_VERSION.app/Contents/Developer"
+          xcodebuild -version
+          # The other versions of Xcode take the room that the build needs.
+          for other in /Applications/Xcode*.app; do
+            [ -L "$other" ] || [ "$(cd "$other" && pwd -P)" = "$(cd "$(xcode-select -p)/../.." && pwd -P)" ] || sudo rm -rf "$other"
+          done
+          df -h /
+
+      - name: Take what was built before
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/luxgram-cache
+          key: bazel-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: bazel-
+
+      - name: Make the settings and the self-signed files
+        env:
+          API_ID: ${{ secrets.API_ID || '1' }}
+          API_HASH: ${{ secrets.API_HASH || '00000000000000000000000000000000' }}
+        run: |
+          mkdir -p build-input
+          python3 - <<'PY'
+          import json, os
+          with open('build-system/luxgram-configuration.json') as file:
+              configuration = json.load(file)
+          configuration['api_id'] = os.environ['API_ID'].strip()
+          configuration['api_hash'] = os.environ['API_HASH'].strip()
+          with open('build-input/luxgram.json', 'w') as file:
+              json.dump(configuration, file)
+          PY
+          python3 build-system/luxgram/make_signing.py build-input/luxgram.json build-input/signing
+          security create-keychain -p build luxgram.keychain
+          security list-keychains -d user -s luxgram.keychain $(security list-keychains -d user | tr -d '"')
+          security set-keychain-settings luxgram.keychain
+          security unlock-keychain -p build luxgram.keychain
+          security import build-input/signing/certs/SelfSigned.p12 -k luxgram.keychain -P luxgram -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s -k build luxgram.keychain > /dev/null
+          security find-identity -p codesigning luxgram.keychain
+
+      - name: Build
+        id: build
+        timeout-minutes: 300
+        run: |
+          python3 -u build-system/Make/Make.py \
+            --bazelUserRoot="$HOME/bazel" \
+            --cacheDir="$HOME/luxgram-cache" \
+            build \
+            --configurationPath=build-input/luxgram.json \
+            --codesigningInformationPath=build-input/signing \
+            --configuration=release_arm64 \
+            --buildNumber=$((100000 + GITHUB_RUN_NUMBER)) \
+            --outputBuildArtifactsPath=build/artifacts
+          # A free Apple ID may hold only ten names of apps, and every extension takes one of them. Without extensions LuxGram takes a single one.
+          # The signature does not matter: SideStore, AltStore and Sideloadly make a new one for each person.
+          mkdir unpacked && cd unpacked
+          unzip -q ../build/artifacts/Telegram.ipa
+          rm -rf Payload/*.app/PlugIns Payload/*.app/Extensions Payload/*.app/Watch
+          zip -qry ../build/artifacts/LuxGram.ipa Payload
+          ls -la ../build/artifacts/LuxGram.ipa
+
+      - name: Keep what is built
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/luxgram-cache
+          key: bazel-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.keys.outputs.ready == 'true' && 'LuxGram' || 'LuxGram-without-keys' }}
+          path: build/artifacts/LuxGram.ipa
+          if-no-files-found: error
+
+  release:
+    name: Give it to everybody
+    needs: build
+    if: needs.build.outputs.ready == 'true' && !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: |
+            .github
+            Telegram/Telegram-iOS/LuxViolet.alticon
+      - uses: actions/download-artifact@v5
+        with:
+          name: LuxGram
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export NEWS="$(git log -1 --format=%b | sed '/^Co-Authored-By:/d')"
+          python3 .github/scripts/publish.py LuxGram.ipa "$GITHUB_RUN_NUMBER"
