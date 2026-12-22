@@ -1,0 +1,42 @@
+# GitHub often has no free Mac with Xcode 27. It gives up after 15 minutes, before the build has begun.
+# This asks for a Mac again and again, for about five hours. A build that really failed or was stopped by hand is left alone.
+name: Ask for a Mac again
+
+on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+
+concurrency:
+  group: again-${{ github.event.workflow_run.id }}
+
+permissions:
+  actions: write
+  checks: read
+
+jobs:
+  again:
+    if: github.event.workflow_run.conclusion != 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          for look in $(seq 1 160); do
+            state=$(gh api "repos/$GH_REPO/actions/runs/$RUN" --jq '.status + " " + (.run_attempt | tostring)') || { sleep 60; continue; }
+            if [ "${state% *}" = completed ]; then
+              left=0
+              for job in $(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --jq '.jobs[] | select(.conclusion == "cancelled" or .conclusion == "failure") | .id'); do
+                gh api "repos/$GH_REPO/check-runs/$job/annotations" --jq '.[].message' | grep -q 'not acquired by Runner' && left=1
+              done
+              if [ $left = 0 ]; then echo "Nothing to ask for: the build has got its Mac"; exit 0; fi
+              echo "$(date -u +%T) no Mac at attempt ${state#* }, asking again"
+              gh run rerun "$RUN" --failed || true
+            elif [ "$(gh api "repos/$GH_REPO/actions/runs/$RUN/jobs" --jq '[.jobs[] | select(.name == "build" and .status == "in_progress")] | length')" = 1 ]; then
+              echo "The Mac is there"; exit 0
+            fi
+            sleep 120
+          done
