@@ -9,6 +9,8 @@ public struct LuxSettings: Codable, Equatable {
     public var hideOnline: Bool = false
     public var hideTyping: Bool = false
     public var hideStories: Bool = false
+    /// Before the first story of others: unnoticed or as usual.
+    public var storiesAsk: Bool = false
 
     // Messages.
     public var keepDeleted: Bool = true
@@ -69,6 +71,8 @@ public struct LuxSettings: Codable, Equatable {
     public var exactNumbers: Bool = false
     public var seconds: Bool = false
     public var onlySpeaker: Bool = false
+    /// A swipe in the archive does not return a chat, the menu of the chat still does.
+    public var keepArchived: Bool = false
 
     // The main screen.
     /// Zero is a square, a hundred is a circle.
@@ -117,6 +121,8 @@ public struct LuxSettings: Codable, Equatable {
         self.hideOnline = try values.decodeIfPresent(Bool.self, forKey: .hideOnline) ?? base.hideOnline
         self.hideTyping = try values.decodeIfPresent(Bool.self, forKey: .hideTyping) ?? base.hideTyping
         self.hideStories = try values.decodeIfPresent(Bool.self, forKey: .hideStories) ?? base.hideStories
+        self.storiesAsk = try values.decodeIfPresent(Bool.self, forKey: .storiesAsk) ?? base.storiesAsk
+        self.keepArchived = try values.decodeIfPresent(Bool.self, forKey: .keepArchived) ?? base.keepArchived
         self.keepDeleted = try values.decodeIfPresent(Bool.self, forKey: .keepDeleted) ?? base.keepDeleted
         self.keepEdits = try values.decodeIfPresent(Bool.self, forKey: .keepEdits) ?? base.keepEdits
         self.deletedMark = try values.decodeIfPresent(String.self, forKey: .deletedMark) ?? base.deletedMark

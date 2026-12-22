@@ -19,6 +19,8 @@ import TooltipUI
 import ChatEntityKeyboardInputNode
 import notify
 import TelegramNotices
+import TelegramPresentationData
+import PresentationDataUtils
 
 func hasFirstResponder(_ view: UIView) -> Bool {
     if view.isFirstResponder {
@@ -448,6 +450,9 @@ private final class StoryContainerScreenComponent: Component {
                 
         private let interactionGuide = ComponentView<Empty>()
         private var isDisplayingInteractionGuide: Bool = false
+        /// LuxGram: what is on the screen while the user is asked how to watch it.
+        private var luxWaitingStories: [EngineStoryId] = []
+        private var luxHasAnswer: Bool = false
         private var displayInteractionGuideDisposable: Disposable?
         
         private var previousSeekTime: Double?
@@ -1408,6 +1413,65 @@ private final class StoryContainerScreenComponent: Component {
             self.environment?.controller()?.present(tooltipScreen, in: .current)
         }
         
+        /// The question of LuxGram before the stories of others, once for a screen. True while there is no answer: the
+        /// author does not learn anything until then.
+        private func luxAsksBefore(id: EngineStoryId, context: AccountContext) -> Bool {
+            let settings = LuxSettings.current
+            if self.luxHasAnswer || !settings.storiesAsk || settings.hideStories || id.peerId == context.account.peerId {
+                return false
+            }
+            self.luxWaitingStories.append(id)
+            if self.luxWaitingStories.count == 1 {
+                DispatchQueue.main.async { [weak self] in
+                    self?.luxAsk(context: context)
+                }
+            }
+            return true
+        }
+
+        private func luxAsk(context: AccountContext) {
+            guard let controller = self.environment?.controller() else {
+                return
+            }
+            let strings = context.sharedContext.currentPresentationData.with { $0 }.strings
+            let answer: (Bool) -> Void = { [weak self] isUnnoticed in
+                guard let self else {
+                    return
+                }
+                if isUnnoticed {
+                    LuxSettingsStore.shared.update({ settings in
+                        var settings = settings
+                        settings.hideStories = true
+                        return settings
+                    })
+                }
+                let stories = self.luxWaitingStories
+                self.luxHasAnswer = true
+                self.luxWaitingStories = []
+                if let component = self.component {
+                    for id in stories {
+                        component.content.markAsSeen(id: id)
+                    }
+                }
+                self.state?.updated(transition: .immediate)
+            }
+            controller.present(textAlertController(
+                context: context,
+                title: luxString(strings, en: "Watch unnoticed?", ru: "Посмотреть незаметно?"),
+                text: luxString(strings, en: "Otherwise the author will see that you have watched the story. “Unnoticed” stays on until you turn it off in ghost mode.", ru: "Иначе автор увидит, что ты посмотрел(а) историю. «Незаметно» останется включённым, пока не выключишь его в режиме призрака."),
+                actions: [
+                    TextAlertAction(type: .genericAction, title: luxString(strings, en: "As usual", ru: "Обычно"), action: {
+                        answer(false)
+                    }),
+                    TextAlertAction(type: .defaultAction, title: luxString(strings, en: "Unnoticed", ru: "Незаметно"), action: {
+                        answer(true)
+                    })
+                ],
+                dismissOnOutsideTap: false
+            ), in: .window(.root))
+            self.state?.updated(transition: .immediate)
+        }
+
         func update(component: StoryContainerScreenComponent, availableSize: CGSize, state: EmptyComponentState, environment: Environment<ViewControllerComponentContainer.Environment>, transition: ComponentTransition) -> CGSize {
             if self.didAnimateOut {
                 return availableSize
@@ -1660,6 +1724,9 @@ private final class StoryContainerScreenComponent: Component {
                 isProgressPaused = true
             }
             if self.isDisplayingInteractionGuide {
+                isProgressPaused = true
+            }
+            if !self.luxWaitingStories.isEmpty {
                 isProgressPaused = true
             }
             
@@ -1925,6 +1992,9 @@ private final class StoryContainerScreenComponent: Component {
                                 },
                                 markAsSeen: { [weak self] id in
                                     guard let self, let component = self.component else {
+                                        return
+                                    }
+                                    if self.luxAsksBefore(id: id, context: component.context) {
                                         return
                                     }
                                     component.content.markAsSeen(id: id)

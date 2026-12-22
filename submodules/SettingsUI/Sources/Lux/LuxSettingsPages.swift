@@ -259,6 +259,9 @@ private func luxFillGhost(_ rows: inout LuxRows, _ settings: LuxSettings) {
     rows.toggle(settings, \.hideStories, "Don't send story views", "Не отправлять просмотр историй",
         infoEn: "The author won't find you among the viewers of a story.",
         infoRu: "Автор не увидит тебя в списке посмотревших историю.")
+    rows.toggle(settings, \.storiesAsk, "Ask before opening stories", "Спрашивать перед чужими историями",
+        infoEn: "Before a story opens, the app asks whether to watch it unnoticed or as usual.",
+        infoRu: "Когда откроешь историю, появится вопрос: посмотреть незаметно или как обычно.")
 
     rows.header("When I act", "Когда я что-то делаю")
     rows.toggle(settings, \.readAfterSend, "Read the chat when I reply", "Отмечать прочитанным после ответа",
@@ -380,6 +383,9 @@ private func luxFillGeneral(_ rows: inout LuxRows, _ state: LuxPageState) {
 
     rows.header("Archive", "Архив")
     rows.add(.archive(title: rows.text("Hide the archive", "Скрыть архив"), text: rows.text("The archive is no longer above the chats. Pull the list down to see it.", "Строка «Архив» пропадёт из списка чатов. Чтобы увидеть её, потяни список вниз."), value: state.hidesArchive))
+    rows.toggle(settings, \.keepArchived, "Don't unarchive by a swipe", "Не возвращать из архива свайпом",
+        infoEn: "A swipe inside the archive no longer brings a chat back to the main list by accident.",
+        infoRu: "Случайный свайп внутри архива больше не вернёт чат в общий список.")
 
     rows.header("Calls and voice messages", "Звонки и голосовые")
     rows.toggle(settings, \.askBeforeCall, "Ask before calling", "Спрашивать перед звонком",
