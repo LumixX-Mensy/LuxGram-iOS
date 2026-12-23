@@ -23,7 +23,7 @@ jobs:
       ready: ${{ steps.keys.outputs.ready }}
     # A closed repository has only a few free minutes a month, and a Mac counts ten times. There it starts by hand only.
     if: ${{ !github.event.repository.private || github.event_name == 'workflow_dispatch' }}
-    runs-on: macos-latest-xlarge
+    runs-on: xcode-27
     timeout-minutes: 350
 
     steps:
