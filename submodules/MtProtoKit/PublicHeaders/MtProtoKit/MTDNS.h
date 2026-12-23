@@ -2,7 +2,9 @@
 
 @class MTSignal;
 
-typedef void (^MTDNSDoHResolver)(NSString *hostname, void (^completion)(NSString *_Nullable result));
+NS_ASSUME_NONNULL_BEGIN
+
+typedef void (^MTDNSDoHResolver)(NSString *hostname, void (^_Nonnull completion)(NSString *_Nullable result));
 
 @interface MTDNS : NSObject
 
@@ -12,3 +14,5 @@ typedef void (^MTDNSDoHResolver)(NSString *hostname, void (^completion)(NSString
 + (MTSignal *)resolveHostnameUniversal:(NSString *)hostname port:(int32_t)port;
 
 @end
+
+NS_ASSUME_NONNULL_END
