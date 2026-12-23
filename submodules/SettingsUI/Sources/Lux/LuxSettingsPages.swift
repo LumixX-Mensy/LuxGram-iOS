@@ -381,6 +381,11 @@ private func luxFillGeneral(_ rows: inout LuxRows, _ state: LuxPageState) {
         infoEn: "14:05:32 instead of 14:05 on every message.",
         infoRu: "У каждого сообщения будет 14:05:32 вместо 14:05.")
 
+    rows.header("Notifications", "Уведомления")
+    rows.toggle(settings, \.watch, "Look for messages while LuxGram is closed", "Проверять сообщения, когда LuxGram закрыт",
+        infoEn: "Apple gives instant notifications only to apps signed with a paid developer account. Without it LuxGram looks for new messages itself when iOS allows it, so they come late. In the settings of the iPhone, “Background App Refresh” has to be on, and LuxGram must not be swiped out of the list of open apps.",
+        infoRu: "Мгновенные уведомления Apple даёт только приложениям с платной подписью разработчика. Без неё LuxGram сам проверяет новые сообщения, когда iOS разрешает, поэтому они приходят с опозданием. В настройках iPhone должно быть включено «Обновление контента», и не смахивай LuxGram из списка открытых приложений.")
+
     rows.header("Archive", "Архив")
     rows.add(.archive(title: rows.text("Hide the archive", "Скрыть архив"), text: rows.text("The archive is no longer above the chats. Pull the list down to see it.", "Строка «Архив» пропадёт из списка чатов. Чтобы увидеть её, потяни список вниз."), value: state.hidesArchive))
     rows.toggle(settings, \.keepArchived, "Don't unarchive by a swipe", "Не возвращать из архива свайпом",
@@ -402,13 +407,8 @@ private func luxFillLook(_ rows: inout LuxRows, _ settings: LuxSettings) {
         infoEn: "Ten ready looks in one tap",
         infoRu: "Десять готовых оформлений")
     rows.toggle(settings, \.sleigh, "Santa's sleigh between accounts", "Сани Деда Мороза при смене аккаунта",
-        infoEn: "Santa flies by in his sleigh and pulls an arc of liquid glass over the screen: before it is the old account, behind it the new one. The phone trembles a little with the bells. Two quick taps on the “Settings” tab go to the next account.",
-        infoRu: "Дед Мороз пролетает на санях и тянет за собой дугу жидкого стекла: перед ней старый аккаунт, за ней уже новый. Телефон слегка вибрирует в такт бубенцам. Два быстрых нажатия на вкладку «Настройки» переключают на следующий аккаунт.")
-    if settings.sleigh {
-        rows.toggle(settings, \.sleighBells, "Bells of the sleigh", "Звук бубенцов",
-            infoEn: "The bells ring quietly while the sleigh goes by. Not in the silent mode.",
-            infoRu: "Пока сани пролетают, тихо звенят бубенцы. В беззвучном режиме молчат.")
-    }
+        infoEn: "Santa flies by in his sleigh and pulls an arc of liquid glass over the screen: before it is the old account, behind it the new one. The phone trembles a little. Two quick taps on the “Settings” tab go to the next account.",
+        infoRu: "Дед Мороз пролетает на санях и тянет за собой дугу жидкого стекла: перед ней старый аккаунт, за ней уже новый. Телефон слегка вибрирует. Два быстрых нажатия на вкладку «Настройки» переключают на следующий аккаунт.")
     rows.toggle(settings, \.snow, "Falling snow in the “Snowfall” style", "Падающий снег в стиле «Снежок»",
         infoEn: "Snow falls over all pages of the app. Uses a little more battery.",
         infoRu: "Снег идёт поверх всех страниц приложения. Тратит чуть больше батареи.")

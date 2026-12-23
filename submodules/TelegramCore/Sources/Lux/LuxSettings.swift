@@ -21,14 +21,15 @@ public struct LuxSettings: Codable, Equatable {
     /// Telegram's connection as it was before December 2026. Read when an account starts, so a change needs a restart.
     public var oldNetwork: Bool = false
     public var askBeforeCall: Bool = false
+    /// Now and then iOS lets the closed app look for new messages, see `LuxRefresh`.
+    public var watch: Bool = true
     public var hiddenMenuItems: [String] = []
 
     // Appearance.
     public var style: Int32 = 0
     public var snow: Bool = true
-    /// Santa brings another account in his sleigh, and his bells are heard.
+    /// Santa brings another account in his sleigh.
     public var sleigh: Bool = true
-    public var sleighBells: Bool = true
     public var hidePhone: Bool = false
     public var folderTags: Bool = false
 
@@ -138,12 +139,12 @@ public struct LuxSettings: Codable, Equatable {
         self.oldNetwork = try values.decodeIfPresent(Bool.self, forKey: .oldNetwork) ?? base.oldNetwork
         self.tabs = try values.decodeIfPresent([String].self, forKey: .tabs) ?? base.tabs
         self.showBadges = try values.decodeIfPresent(Bool.self, forKey: .showBadges) ?? base.showBadges
+        self.watch = try values.decodeIfPresent(Bool.self, forKey: .watch) ?? base.watch
         self.askBeforeCall = try values.decodeIfPresent(Bool.self, forKey: .askBeforeCall) ?? base.askBeforeCall
         self.hiddenMenuItems = try values.decodeIfPresent([String].self, forKey: .hiddenMenuItems) ?? base.hiddenMenuItems
         self.style = try values.decodeIfPresent(Int32.self, forKey: .style) ?? base.style
         self.snow = try values.decodeIfPresent(Bool.self, forKey: .snow) ?? base.snow
         self.sleigh = try values.decodeIfPresent(Bool.self, forKey: .sleigh) ?? base.sleigh
-        self.sleighBells = try values.decodeIfPresent(Bool.self, forKey: .sleighBells) ?? base.sleighBells
         self.hidePhone = try values.decodeIfPresent(Bool.self, forKey: .hidePhone) ?? base.hidePhone
         self.folderTags = try values.decodeIfPresent(Bool.self, forKey: .folderTags) ?? base.folderTags
         self.roundSquare = try values.decodeIfPresent(Bool.self, forKey: .roundSquare) ?? base.roundSquare

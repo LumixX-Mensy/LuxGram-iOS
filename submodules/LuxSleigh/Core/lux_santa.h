@@ -14,7 +14,7 @@ Everything is known from the time alone, and everything is measured in units: 36
 
 namespace Lux {
 
-// The bells are shaken four times: when, and how strongly. The sound and the phone in the hand do it together.
+// The bells are shaken four times: when, and how strongly. The phone in the hand trembles with them.
 struct SantaShake {
 	float at = 0.f;
 	float strength = 0.f;

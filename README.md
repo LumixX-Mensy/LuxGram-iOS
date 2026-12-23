@@ -35,7 +35,7 @@ https://raw.githubusercontent.com/LumixX-Mensy/LuxGram-iOS/updates/apps.json
 
 6. Tap LuxGram and install it. New versions appear in the same place.
 
-With a free Apple ID the app has to be renewed every seven days: turn on LocalDevVPN, open SideStore and tap Refresh All. Apple does not deliver notifications to a closed app with a free Apple ID. Widgets and the Share menu do not work in this build either.
+With a free Apple ID the app has to be renewed every seven days: turn on LocalDevVPN, open SideStore and tap Refresh All. Apple does not deliver notifications to a closed app with a free Apple ID, so LuxGram looks for new messages itself when iOS allows it, and they come late. Widgets and the Share menu do not work in this build either.
 
 ## Features
 

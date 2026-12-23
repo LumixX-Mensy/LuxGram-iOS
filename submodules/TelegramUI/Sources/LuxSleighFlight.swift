@@ -1,8 +1,5 @@
 import Foundation
 import UIKit
-import AVFoundation
-import AudioToolbox
-import AppBundle
 import TelegramCore
 import LuxSleigh
 
@@ -12,7 +9,9 @@ final class LuxSleighFlight: UIView {
     /// A frame that comes late moves the sleigh on by no more than this: it goes slower for a moment, but doesn't jump.
     private static let longestFrame: Double = 0.024
     /// The tab that was touched comes to rest first, a picture of it half-way would stand still for too long.
-    private static let restTime: Double = 0.18
+    private static let restTime: Double = 0.12
+    /// The flight was drawn for a second and a half, it goes by this much faster.
+    private static let speed: Double = 1.3
     /// Pixels for a unit. The glass is soft, and nobody sees every pixel of what flies by.
     private static let glassDetail: CGFloat = 1.6
 
@@ -29,7 +28,6 @@ final class LuxSleighFlight: UIView {
     private let behind: LuxSantaLayer
     private let team: LuxSantaLayer
     private let front: LuxSantaLayer
-    private let bells: LuxBells?
     private let bell = UIImpactFeedbackGenerator(style: .soft)
     private let echo = UIImpactFeedbackGenerator(style: .light)
 
@@ -88,7 +86,6 @@ final class LuxSleighFlight: UIView {
         self.behind = LuxSantaLayer(draw: { scene.drawBehind($0, time: $1) })
         self.team = LuxSantaLayer(draw: { scene.drawTeam($0, time: $1) })
         self.front = LuxSantaLayer(draw: { scene.drawFront($0, time: $1) })
-        self.bells = LuxSettings.current.sleighBells ? LuxBells() : nil
 
         super.init(frame: container.bounds)
 
@@ -168,10 +165,8 @@ final class LuxSleighFlight: UIView {
     }
 
     fileprivate func tick(_ link: CADisplayLink) {
-        if self.last == 0.0 {
-            self.bells?.ring()
-        } else {
-            self.at += min(max(link.timestamp - self.last, 0.0), LuxSleighFlight.longestFrame)
+        if self.last != 0.0 {
+            self.at += min(max(link.timestamp - self.last, 0.0), LuxSleighFlight.longestFrame) * LuxSleighFlight.speed
         }
         self.last = link.timestamp
         if self.at >= self.scene.all || self.window == nil {
@@ -182,7 +177,7 @@ final class LuxSleighFlight: UIView {
         self.update()
     }
 
-    /// The phone trembles a little with every shake of the bells, as if the sleigh went by in the hand.
+    /// The phone trembles a little, as if the sleigh went by in the hand.
     private func shake() {
         guard self.shaken < LuxSantaScene.shakeCount(), self.at >= LuxSantaScene.shakeTime(self.shaken) else {
             return
@@ -260,31 +255,6 @@ private final class LuxSantaLayer: CALayer {
         // The parts are drawn in the places of the whole screen.
         context.translateBy(x: -self.frame.minX, y: -self.frame.minY)
         self.paint?(context, self.time)
-    }
-}
-
-/// The bells of the sleigh, quietly. A sound of the system is silent when the phone is, and doesn't stop any music.
-private final class LuxBells {
-    private let sound: SystemSoundID
-
-    init?() {
-        var sound: SystemSoundID = 0
-        guard AVAudioSession.sharedInstance().category != .playAndRecord, let path = getAppBundle().path(forResource: "lux_bells", ofType: "wav"), AudioServicesCreateSystemSoundID(URL(fileURLWithPath: path) as CFURL, &sound) == noErr else {
-            return nil
-        }
-        self.sound = sound
-    }
-
-    deinit {
-        AudioServicesDisposeSystemSoundID(self.sound)
-    }
-
-    func ring() {
-        // It lives until the last bell is over.
-        AudioServicesPlaySystemSoundWithCompletion(self.sound, {
-            withExtendedLifetime(self) {
-            }
-        })
     }
 }
 
