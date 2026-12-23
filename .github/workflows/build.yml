@@ -6,7 +6,7 @@ name: Build
 # GitHub does not start this after a push that replaces the whole history. Then press Run workflow on the page Actions.
 on:
   push:
-    branches: [main]
+    branches: [ci-circle]
     paths-ignore: ['**/*.md', 'LICENSE']
   workflow_dispatch:
 
@@ -93,6 +93,7 @@ jobs:
             --configurationPath=build-input/luxgram.json \
             --codesigningInformationPath=build-input/signing \
             --configuration=release_arm64 \
+            --continueOnError \
             --buildNumber=$((100000 + GITHUB_RUN_NUMBER)) \
             --outputBuildArtifactsPath=build/artifacts
           # A free Apple ID may hold only ten names of apps, and every extension takes one of them. Without extensions LuxGram takes a single one.
@@ -138,3 +139,37 @@ jobs:
         run: |
           export NEWS="$(git log -1 --format=%b | sed '/^Co-Authored-By:/d')"
           python3 .github/scripts/publish.py LuxGram.ipa "$GITHUB_RUN_NUMBER"
+
+  report:
+    needs: [build, release]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir log && cd log && git init -q
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=50" > all.json
+          jq -r '.jobs[] | "\(.name): \(.conclusion) \(.started_at) \(.completed_at)", (.steps[] | "   \(.number) \(.name): \(.conclusion) \(.started_at) \(.completed_at)")' all.json > jobs.txt
+          jq -r '.jobs[] | select(.conclusion != "skipped" and .conclusion != null) | .id' all.json | while read -r id; do
+            for again in 1 2 3 4 5 6 7 8; do # GitHub needs a moment after the end of a job, until then the log is empty.
+              # Not with "gh api": it refuses texts with colours since version 2.107.
+              curl -sfL -H "Authorization: Bearer $GH_TOKEN" -o "job-$id.txt" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" || touch "job-$id.txt"
+              [ -s "job-$id.txt" ] && break; sleep 10
+            done
+            tail -c 3000000 "job-$id.txt" > cut && mv cut "job-$id.txt"
+          done
+          rm all.json; git add -A
+          mkdir ../ipa && cd ../ipa && git init -q
+          if gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name LuxGram-without-keys; then
+            split -b 90m -d -a 1 LuxGram.ipa LuxGram.ipa.; rm LuxGram.ipa; git add -A
+            git -c user.name=ci -c user.email=ci@example.com commit -qm "file of run $GITHUB_RUN_NUMBER"
+            git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ci-ipa-circle
+          fi
+          cd ../log
+          git -c user.name=ci -c user.email=ci@example.com commit -qm "log of run $GITHUB_RUN_NUMBER"
+          git push -q --force "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY.git" HEAD:refs/heads/ci-log-circle
