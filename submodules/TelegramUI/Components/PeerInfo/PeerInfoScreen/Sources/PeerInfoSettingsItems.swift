@@ -19,6 +19,8 @@ import PeerInfoData
 enum SettingsSection: Int, CaseIterable {
     case edit
     case phone
+    /// LuxGram: its own settings stand over everything else.
+    case lux
     case accounts
     case myProfile
     case wallet
@@ -267,7 +269,7 @@ func settingsItems(data: PeerInfoScreenData?, context: AccountContext, presentat
     } else {
         notificationsWarning = false
     }
-    items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 7, text: luxString(presentationData.strings, en: "LuxGram settings", ru: "Настройки LuxGram"), icon: PresentationResourcesSettings.luxGram, action: {
+    items[.lux]!.append(PeerInfoScreenDisclosureItem(id: 0, text: luxString(presentationData.strings, en: "LuxGram settings", ru: "Настройки LuxGram"), icon: PresentationResourcesSettings.luxGram, action: {
         interaction.openSettings(.lux)
     }))
     items[.advanced]!.append(PeerInfoScreenDisclosureItem(id: 0, label: notificationsWarning ? .badge("!", presentationData.theme.list.itemDestructiveColor) : .none, text: presentationData.strings.Settings_NotificationsAndSounds, icon: PresentationResourcesSettings.notifications, labelAccessibilityText: notificationsWarning ? presentationData.strings.VoiceOver_TabBar_AttentionRequired : nil, action: {

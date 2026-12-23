@@ -274,7 +274,8 @@ extension ChatControllerImpl {
         self.chatDisplayNode.overlayTitle = contentData.overlayTitle
         self.chatDisplayNode.overlayTitleContent = contentData.state.chatTitleContent
         
-        self.chatDisplayNode.historyNode.nextChannelToRead = contentData.state.nextChannelToRead.flatMap { nextChannelToRead -> (peer: EnginePeer, threadData: (id: Int64, data: MessageHistoryThreadData)?, unreadCount: Int, location: TelegramEngine.NextUnreadChannelLocation)? in
+        let luxNextChannelToRead = LuxSettings.current.noNextChannel ? nil : contentData.state.nextChannelToRead
+        self.chatDisplayNode.historyNode.nextChannelToRead = luxNextChannelToRead.flatMap { nextChannelToRead -> (peer: EnginePeer, threadData: (id: Int64, data: MessageHistoryThreadData)?, unreadCount: Int, location: TelegramEngine.NextUnreadChannelLocation)? in
             return (
                 nextChannelToRead.peer,
                 nextChannelToRead.threadData.flatMap { threadData -> (id: Int64, data: MessageHistoryThreadData) in
@@ -849,7 +850,7 @@ extension ChatControllerImpl {
                         allPeers?.insert(currentAccountPeer, at: 0)
                     }
                 }
-                if allPeers?.count == 1 {
+                if allPeers?.count == 1 || LuxSettings.current.noSendAs {
                     allPeers = nil
                 }
                 

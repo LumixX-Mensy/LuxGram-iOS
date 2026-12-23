@@ -13,6 +13,7 @@ swift_library(
         "//submodules/Display",
         "//submodules/ComponentFlow",
         "//submodules/TelegramPresentationData",
+        "//submodules/TelegramCore",
         "//submodules/Components/HierarchyTrackingLayer",
     ],
     visibility = [

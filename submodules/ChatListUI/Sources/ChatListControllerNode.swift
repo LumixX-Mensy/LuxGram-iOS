@@ -2749,6 +2749,9 @@ final class ChatListControllerNode: ASDisplayNode, ASGestureRecognizerDelegate {
 }
 
 public func shouldDisplayStoriesInChatListHeader(storySubscriptions: EngineStorySubscriptions, isHidden: Bool) -> Bool {
+    if LuxSettings.current.noStories {
+        return false
+    }
     if !storySubscriptions.items.isEmpty {
         return true
     }

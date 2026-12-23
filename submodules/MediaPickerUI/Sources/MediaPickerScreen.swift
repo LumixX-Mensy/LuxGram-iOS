@@ -318,14 +318,14 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
         }
     }
     
-    private let context: AccountContext
+    let context: AccountContext
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
     private let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?
     private let style: Style
     private let warpContentsOnEdges: Bool
     
-    fileprivate var interaction: MediaPickerInteraction?
+    var interaction: MediaPickerInteraction?
     
     private let peer: EnginePeer?
     private let isScheduledMessages: Bool
@@ -383,6 +383,10 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
     }
     private let completedValue = ValuePromise<Bool>(false, ignoreRepeated: true)
     public var legacyCompletion: (_ fromGallery: Bool, _ signals: [Any], _ silently: Bool, _ scheduleTime: Int32?, ChatSendMessageActionSheetController.SendParameters?, @escaping (String) -> UIView?, @escaping () -> Void) -> Void = { _, _, _, _, _, _, _ in }
+    /// Whether photos and videos may go as the files of the library, see `LuxSettings.sendOriginal`.
+    public var luxSendsOriginal: Bool = false
+    /// While a round video is being made, see `LuxRoundVideo.swift`.
+    var luxRoundDisposable: Disposable?
     public var preparedCompletion: ((_ fromGallery: Bool, _ messages: Signal<[LegacyAssetPickerEnqueueMessage], Void>, _ count: Int32, _ silently: Bool, _ scheduleTime: Int32?, ChatSendMessageActionSheetController.SendParameters?, @escaping (String) -> UIView?, @escaping () -> Void) -> Void)?
     public let chatMediaEditorItemStore: ChatMediaEditorItemStore?
     
@@ -919,7 +923,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             
             switch cameraCellBranch {
             case .legacyAttachmentCamera:
-                let enableAnimations = self.controller?.context.sharedContext.energyUsageSettings.fullTranslucency ?? true
+                let enableAnimations = (self.controller?.context.sharedContext.energyUsageSettings.fullTranslucency ?? true) && !LuxSettings.current.noGalleryCamera
   
                 let cameraView = TGAttachmentCameraView(forSelfPortrait: false, videoModeByDefault: controller.bannedSendPhotos != nil && controller.bannedSendVideos == nil)!
                 cameraView.clipsToBounds = true
@@ -952,7 +956,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                 cameraPreviewView.addGestureRecognizer(tapGestureRecognizer)
                 self.modernCameraTapGestureRecognizer = tapGestureRecognizer
 
-                let enableAnimations = controller.context.sharedContext.energyUsageSettings.fullTranslucency
+                let enableAnimations = controller.context.sharedContext.energyUsageSettings.fullTranslucency && !LuxSettings.current.noGalleryCamera
                 self.modernCameraHasLivePreview = enableAnimations
 
                 // Without a live preview the session is stopped right after its first frames (the camera starts
@@ -2112,13 +2116,19 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             }
             
             
+            let luxSendsOriginal = controller.luxSendsOriginal && !isPasteboard && LuxSettings.current.sendOriginal
             let messages: Signal<ChatMediaSendEvent, NoError> = combineLatest(mediaPickerChatMediaSendPrepareThumbnails(context: context, legacyContext: legacyContext, store: store), legacyMedia |> take(1))
             |> take(1)
             |> deliverOnMainQueue
             |> mapToSignal { assetThumbnails, legacyMedia -> Signal<ChatMediaSendEvent, NoError> in
-                let items = mediaPickerChatMediaSendItems(selection: legacyContext, editing: legacyContext, store: store, assetFor: { legacyContext.source(for: $0, thumbnail: assetThumbnails[$0]) }, fileNameFor: { uniqueId in
+                var items = mediaPickerChatMediaSendItems(selection: legacyContext, editing: legacyContext, store: store, assetFor: { legacyContext.source(for: $0, thumbnail: assetThumbnails[$0]) }, fileNameFor: { uniqueId in
                     return legacyContext.backingAsset(for: uniqueId).flatMap(mediaPickerAssetOriginalFileName)
                 }, legacyMedia: legacyMedia)
+                if luxSendsOriginal {
+                    for index in items.indices {
+                        items[index].sendsOriginal = true
+                    }
+                }
                 return chatMediaSendMessages(context: context, items: items, global: global, renderer: ChatMediaSendDefaultRenderer(context: context))
             }
             
@@ -3116,6 +3126,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
     
     deinit {
         self.presentationDataDisposable?.dispose()
+        self.luxRoundDisposable?.dispose()
         self.assetAvailabilityDisposable.dispose()
         self.batchDownloadDisposable.dispose()
     }
@@ -3928,6 +3939,15 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                                 editingContext.setHighQualityPhoto(true)
                             }
                             self?.controllerNode.send(asFile: false, silently: false, scheduleTime: nil, animated: true, parameters: nil, completion: {})
+                        })))
+                    }
+                    if price == nil, self.luxSendsOriginal, self.preparedCompletion != nil, LuxSettings.current.roundFromGallery, let video = self.luxOnlyVideo() {
+                        items.append(.action(ContextMenuActionItem(text: luxString(strings, en: "Send as a round video", ru: "Отправить кружочком"), icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Camera"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, f in
+                            f(.default)
+                            
+                            self?.luxSendRound(video)
                         })))
                     }
                     if selectionCount > 1, price == nil {

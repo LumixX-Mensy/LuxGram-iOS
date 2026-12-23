@@ -125,7 +125,7 @@ extension ProfileSnapshot {
 
         self.init(
             title: title,
-            statusText: data.status?.text ?? "",
+            statusText: luxProfileStatus(data.status?.text ?? "", peerId: peer.id),
             level: nil,
             badge: badges.credibility,
             look: look,

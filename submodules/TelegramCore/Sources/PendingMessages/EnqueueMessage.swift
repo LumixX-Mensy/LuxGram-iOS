@@ -813,6 +813,9 @@ public func enqueueMessages(account: Account, peerId: PeerId, messages: [Enqueue
                 for i in 0 ..< min(normalIds.count, normalMessageIndices.count) {
                     resultIds[normalMessageIndices[i]] = normalIds[i]
                 }
+                if !scheduledBatch {
+                    luxReadAfterSending(account: account, peerId: peerId)
+                }
             }
 
             return (resultIds, ephemeralMessageIds)
@@ -916,6 +919,7 @@ public func resendMessages(account: Account, messageIds: [MessageId]) -> Signal<
 }
 
 func enqueueMessages(transaction: Transaction, account: Account, peerId: PeerId, messages: [(Bool, EnqueueMessage)], disableAutoremove: Bool = false, transformGroupingKeysWithPeerId: Bool = false) -> [MessageId?] {
+    let messages = luxSilentMessages(messages, peerId: peerId)
     /**
      * If it is a support account, mark messages as read here as they are
      * not marked as read when chat is opened.

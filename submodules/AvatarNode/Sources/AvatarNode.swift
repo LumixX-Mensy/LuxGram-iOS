@@ -268,12 +268,11 @@ public func drawAvatarNodeContent(bounds: CGRect, parameters: Any?, isRasterizin
         
         if case .round = parameters.clipStyle {
             context.beginPath()
-            context.addEllipse(in: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height:
-                bounds.size.height))
+            context.addPath(luxAvatarPath(CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height: bounds.size.height)))
             context.clip()
         } else if case .roundedRect = parameters.clipStyle {
             context.beginPath()
-            context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height: bounds.size.height), cornerRadius: floor(bounds.size.width * 0.25)).cgPath)
+            context.addPath(UIBezierPath(roundedRect: CGRect(x: 0.0, y: 0.0, width: bounds.size.width, height: bounds.size.height), cornerRadius: luxAvatarRadius(side: bounds.size.width, isRound: false)).cgPath)
             context.clip()
         } else if case .bubble = parameters.clipStyle {
             context.beginPath()
@@ -978,10 +977,10 @@ public final class AvatarNode: ASDisplayNode {
                 self.imageNode.cornerRadius = 0.0
             case .round:
                 self.imageNode.clipsToBounds = true
-                self.imageNode.cornerRadius = displayDimensions.height * 0.5
+                self.imageNode.cornerRadius = luxAvatarRadius(side: displayDimensions.height, isRound: true)
             case .roundedRect:
                 self.imageNode.clipsToBounds = true
-                self.imageNode.cornerRadius = displayDimensions.height * 0.25
+                self.imageNode.cornerRadius = luxAvatarRadius(side: displayDimensions.height, isRound: false)
             case .bubble:
                 break
             }
@@ -1474,7 +1473,7 @@ public final class AvatarNode: ASDisplayNode {
                         unseenCount: storyStats.unseenCount
                     ),
                     progress: mappedProgress,
-                    isRoundedRect: self.contentNode.clipStyle == .roundedRect || storyPresentationParams.forceRoundedRect
+                    isRoundedRect: self.contentNode.clipStyle == .roundedRect || storyPresentationParams.forceRoundedRect || !LuxSettings.current.hasRoundAvatars
                 )),
                 environment: {},
                 containerSize: indicatorSize

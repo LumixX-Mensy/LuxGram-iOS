@@ -171,6 +171,15 @@ final class ChatListV2HeaderModel {
         switch location {
         case .chatList:
             if !hideNetworkActivityStatus {
+                let luxHidesWriteButton: Signal<Bool, NoError> = LuxSettingsStore.shared.signal
+                |> map { settings -> Bool in
+                    return settings.noWriteButton
+                }
+                |> distinctUntilChanged
+                let luxPresentationDataSignal: Signal<PresentationData, NoError> = combineLatest(presentationDataSignal, luxHidesWriteButton)
+                |> map { presentationData, _ -> PresentationData in
+                    return presentationData
+                }
                 self.titleDisposable = combineLatest(queue: .mainQueue(),
                     networkState,
                     hasProxy,
@@ -178,7 +187,7 @@ final class ChatListV2HeaderModel {
                     stateAndFilterId,
                     isReorderingTabs,
                     peerStatus,
-                    presentationDataSignal,
+                    luxPresentationDataSignal,
                     storyPostingAvailable
                 ).startStrict(next: { [weak self] networkState, proxy, passcode, stateAndFilterId, isReorderingTabs, peerStatus, presentationData, storyPostingAvailable in
                     guard let self else {
@@ -707,6 +716,8 @@ final class ChatListV2HeaderModel {
                             self?.screen?.editPressed()
                         }
                     )
+                } else if LuxSettings.current.noWriteButton {
+                    self.rightButton = nil
                 } else {
                     self.rightButton = NavigationBarComponent.Button(id: "compose",
                         content: .icon(imageName: "Chat List/ComposeIcon"),

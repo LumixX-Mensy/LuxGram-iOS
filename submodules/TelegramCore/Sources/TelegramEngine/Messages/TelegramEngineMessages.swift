@@ -455,7 +455,19 @@ public extension TelegramEngine {
         }
 
         public func markMessageContentAsConsumedInteractively(messageId: MessageId) -> Signal<Void, NoError> {
-            return _internal_markMessageContentAsConsumedInteractively(postbox: self.account.postbox, messageId: messageId)
+            let account = self.account
+            return _internal_markMessageContentAsConsumedInteractively(postbox: account.postbox, messageId: messageId)
+            |> afterNext { _ in
+                // Burning may have to download the file first, so it does not end with the screen that asked for it.
+                if LuxSettings.current.burnOnce {
+                    let _ = _internal_luxBurnOnceMedia(account: account, messageId: messageId).start()
+                }
+            }
+        }
+
+        /// Tells the sender that a photo with a view timer was opened. It stays on this device with a mark.
+        public func luxBurnOnceMedia(messageId: MessageId) -> Signal<Bool, NoError> {
+            return _internal_luxBurnOnceMedia(account: self.account, messageId: messageId)
         }
 
         public func installInteractiveReadMessagesAction(peerId: PeerId, threadId: Int64?) -> Disposable {

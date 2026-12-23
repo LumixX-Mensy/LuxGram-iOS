@@ -9,10 +9,18 @@ import AccountContext
 import PresentationDataUtils
 import TelegramStringFormatting
 import ChatControllerInteraction
+import SwiftSignalKit
+import SaveToCameraRoll
+import UndoUI
 
-/// What LuxGram changes in the menu of a message: the history of its edits and the items the user hid.
+/// What LuxGram changes in the menu of a message: burning and saving a photo with a view timer, the history of its edits
+/// and the items the user hid.
 func luxContextMenuItems(_ items: [ContextMenuItem], context: AccountContext, message: EngineRawMessage, presentationData: PresentationData, controllerInteraction: ChatControllerInteraction) -> [ContextMenuItem] {
-    var result = items
+    var result = luxOnceMenuItems(context: context, message: message, presentationData: presentationData, controllerInteraction: controllerInteraction)
+    if !result.isEmpty && !items.isEmpty {
+        result.append(.separator)
+    }
+    result.append(contentsOf: items)
     let versions = message.luxEditVersions
     if !versions.isEmpty {
         let title = luxString(presentationData.strings, en: "Edit History", ru: "История изменений")
@@ -53,6 +61,48 @@ func luxContextMenuItems(_ items: [ContextMenuItem], context: AccountContext, me
         return true
     }
     return luxWithoutSpareSeparators(result)
+}
+
+private func luxOnceMenuItems(context: AccountContext, message: EngineRawMessage, presentationData: PresentationData, controllerInteraction: ChatControllerInteraction) -> [ContextMenuItem] {
+    var result: [ContextMenuItem] = []
+    let strings = presentationData.strings
+    let showText: (String) -> Void = { text in
+        controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), nil)
+    }
+    if message.luxCanBurn {
+        let title = luxString(strings, en: "Burn", ru: "Сжечь")
+        result.append(.action(ContextMenuActionItem(text: title, icon: { _ in
+            return UIImage(systemName: "flame", withConfiguration: UIImage.SymbolConfiguration(pointSize: 19.0, weight: .regular))?.withTintColor(UIColor(rgb: 0xff7a1a), renderingMode: .alwaysOriginal)
+        }, action: { _, f in
+            f(.default)
+            if let resourceId = message.luxOnceResourceId, context.engine.resources.completedResourcePath(id: resourceId) == nil {
+                showText(luxString(strings, en: "Downloading it first, so that it stays with you", ru: "Сначала скачиваю, чтобы осталось у тебя"))
+            }
+            let _ = (context.engine.messages.luxBurnOnceMedia(messageId: message.id)
+            |> deliverOnMainQueue).startStandalone(next: { burnt in
+                if burnt {
+                    showText(luxString(strings, en: "Burned: the sender sees that you opened it. It stays with you.", ru: "Сожжено: отправитель видит, что ты открыл(а). У тебя всё осталось."))
+                } else {
+                    showText(luxString(strings, en: "It could not be downloaded, so it is not burned", ru: "Не получилось скачать, поэтому не сожжено"))
+                }
+            })
+        })))
+    }
+    if message.luxCanSaveOnceMedia {
+        let title = luxString(strings, en: "Save to Photos", ru: "Сохранить в галерею")
+        result.append(.action(ContextMenuActionItem(text: title, icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Save"), color: theme.actionSheet.primaryTextColor)
+        }, action: { _, f in
+            f(.default)
+            let _ = (luxSaveOnceMedia(context: context, message: message)
+            |> deliverOnMainQueue).startStandalone(completed: {
+                Queue.mainQueue().after(0.2) {
+                    controllerInteraction.presentControllerInCurrent(UndoOverlayController(presentationData: presentationData, content: .mediaSaved(text: luxString(strings, en: "Saved to Photos", ru: "Сохранено в галерею")), elevatedLayout: false, action: { _ in return true }), nil)
+                }
+            })
+        })))
+    }
+    return result
 }
 
 /// The lines of a menu divide something from something: none at its ends, none twice.

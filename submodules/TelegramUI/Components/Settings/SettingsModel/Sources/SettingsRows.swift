@@ -5,6 +5,8 @@ import Foundation
 public enum SettingsSection: Int, CaseIterable {
     case edit
     case phone
+    /// LuxGram: its own settings stand over everything else.
+    case lux
     case accounts
     case myProfile
     case wallet
@@ -192,6 +194,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     if let suggestion = f.suggestion {
         rows[.phone] = [.suggestion(suggestion)]
     }
+    rows[.lux] = [.lux]
     if !f.otherAccounts.isEmpty {
         rows[.accounts] = f.otherAccounts.map(SettingsRow.account) + [.addAccount]
     }
@@ -212,7 +215,7 @@ public func settingsSections(_ f: SettingsFacts) -> [(section: SettingsSection, 
     shortcuts.append(.chatFolders)
     rows[.shortcuts] = shortcuts
 
-    rows[.advanced] = [.lux, .notifications(warning: f.notificationsWarning), .privacy, .dataAndStorage, .appearance, .powerSaving(isOn: f.powerSavingOn), .language]
+    rows[.advanced] = [.notifications(warning: f.notificationsWarning), .privacy, .dataAndStorage, .appearance, .powerSaving(isOn: f.powerSavingOn), .language]
 
     var payment: [SettingsRow] = []
     let showsPremium = !f.premiumDisabled || f.contextIsPremium

@@ -297,7 +297,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
             return .single(readState)
         }
         // LuxGram's ghost mode: the chat is read here, the server is not told.
-        if LuxSettings.current.hideRead {
+        if LuxSettings.current.hidesRead(in: peerId) {
             return .single(readState)
         }
         return inputSecretChat(postbox: postbox, peerId: peerId)
@@ -335,7 +335,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
                         return .complete()
                     }
                     // LuxGram's ghost mode: the chat is read here, the server is not told.
-                    var pushSignal: Signal<Void, NoError> = LuxSettings.current.hideRead ? .complete() : sendRead
+                    var pushSignal: Signal<Void, NoError> = LuxSettings.current.hidesRead(in: peerId) ? .complete() : sendRead
                     if markedUnread {
                         pushSignal = pushSignal
                         |> then(readStateRequestRetryingTransientErrors(network.request(Api.functions.messages.markDialogUnread(flags: 1 << 0, parentPeer: nil, peer: .inputDialogPeer(.init(peer: inputPeer)))), describe: { "\(peerId): markDialogUnread" })
@@ -368,7 +368,7 @@ private func pushPeerReadState(network: Network, postbox: Postbox, stateManager:
                         }
                         return .complete()
                     }
-                    var pushSignal: Signal<Void, NoError> = LuxSettings.current.hideRead ? .complete() : sendRead
+                    var pushSignal: Signal<Void, NoError> = LuxSettings.current.hidesRead(in: peerId) ? .complete() : sendRead
 
                     if markedUnread {
                         pushSignal = pushSignal

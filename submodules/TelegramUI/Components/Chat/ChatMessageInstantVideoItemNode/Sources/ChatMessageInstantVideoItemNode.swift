@@ -213,7 +213,7 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
         let replyRecognizer = ChatSwipeToReplyRecognizer(target: self, action: #selector(self.swipeToReplyGesture(_:)))
         replyRecognizer.shouldBegin = { [weak self] in
             if let strongSelf = self, let item = strongSelf.item {
-                if strongSelf.selectionNode != nil {
+                if strongSelf.selectionNode != nil || LuxSettings.current.noSwipeReply {
                     return false
                 }
                 if (strongSelf.appliedCurrentlyPlaying ?? false) && !strongSelf.interactiveVideoNode.isPlaying {
@@ -392,7 +392,7 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
             }
             
             // Without bubbles there is no share button beside an incoming round video: sharing stays in the menu.
-            if item.bubbleStyle.isBubbleless {
+            if item.bubbleStyle.isBubbleless || LuxSettings.current.noShare {
                 needsShareButton = false
             }
             if let subject = item.associatedData.subject, case .messageOptions = subject {
@@ -663,6 +663,7 @@ public class ChatMessageInstantVideoItemNode: ChatMessageItemView, ASGestureReco
                 if let strongSelf = weakSelf.value {
                     strongSelf.contextSourceNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     strongSelf.containerNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
+                    strongSelf.containerNode.alpha = CGFloat(item.message.luxAlpha)
                     strongSelf.contextSourceNode.contentNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     strongSelf.messageAccessibilityArea.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     

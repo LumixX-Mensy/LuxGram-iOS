@@ -98,8 +98,13 @@ extension ChatListV2Screen {
             }
         })
 
-        self.storySubscriptionsDisposable = (context.engine.messages.storySubscriptions(isHidden: isArchive)
-        |> deliverOnMainQueue).startStrict(next: { [weak self] storySubscriptions in
+        let luxHidesStories: Signal<Bool, NoError> = LuxSettingsStore.shared.signal
+        |> map { settings -> Bool in
+            return settings.noStories
+        }
+        |> distinctUntilChanged
+        self.storySubscriptionsDisposable = (combineLatest(context.engine.messages.storySubscriptions(isHidden: isArchive), luxHidesStories)
+        |> deliverOnMainQueue).startStrict(next: { [weak self] storySubscriptions, _ in
             guard let self else {
                 return
             }

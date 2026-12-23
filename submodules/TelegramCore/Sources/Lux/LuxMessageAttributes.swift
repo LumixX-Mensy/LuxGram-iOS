@@ -18,6 +18,24 @@ public final class LuxDeletedMessageAttribute: MessageAttribute {
     }
 }
 
+/// The media of this message had a view timer and burned: the sender knows that it was opened and the server no longer has
+/// it. LuxGram kept it here. `date` is when that was noticed.
+public final class LuxBurntMessageAttribute: MessageAttribute {
+    public let date: Int32
+
+    public init(date: Int32) {
+        self.date = date
+    }
+
+    public init(decoder: PostboxDecoder) {
+        self.date = decoder.decodeInt32ForKey("d", orElse: 0)
+    }
+
+    public func encode(_ encoder: PostboxEncoder) {
+        encoder.encodeInt32(self.date, forKey: "d")
+    }
+}
+
 /// The texts a message had before it was edited, the oldest first, each with the time it was replaced.
 public final class LuxEditHistoryMessageAttribute: MessageAttribute {
     public struct Version: Equatable {
@@ -60,6 +78,27 @@ public extension Message {
             }
         }
         return nil
+    }
+
+    /// When the media of the message burned, nil for one that did not.
+    var luxBurntDate: Int32? {
+        for attribute in self.attributes {
+            if let attribute = attribute as? LuxBurntMessageAttribute {
+                return attribute.date
+            }
+        }
+        return nil
+    }
+
+    /// How strongly the message is shown in its chat: what only this device still has is a little pale.
+    var luxAlpha: Double {
+        if self.luxBurntDate != nil {
+            return 0.6
+        }
+        if self.luxDeletedDate != nil && LuxSettings.current.deletedFaded {
+            return 0.55
+        }
+        return 1.0
     }
 
     var luxEditVersions: [LuxEditHistoryMessageAttribute.Version] {

@@ -90,6 +90,8 @@ func managedAutoremoveMessageOperations(network: Network, postbox: Postbox, isRe
                             } else {
                                 _internal_deleteMessages(transaction: transaction, mediaBox: postbox.mediaBox, ids: removedIds)
                             }
+                        } else if message.luxKeepsOnceMedia {
+                            luxMarkBurnt(transaction: transaction, id: entry.messageId)
                         } else {
                             transaction.updateMessage(message.id, update: { currentMessage in
                                 var storeForwardInfo: StoreMessageForwardInfo?

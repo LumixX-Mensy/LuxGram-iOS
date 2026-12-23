@@ -174,7 +174,7 @@ public enum MediaQualityPreset: Int32 {
         case .compressedVeryHigh:
             return 1920.0
         case .videoMessage:
-            return VideoMessageExportSettings.maximumDimension
+            return CGFloat(LuxSettings.circleSide)
         case .profileLow:
             return 720.0
         case .profile, .profileHigh, .profileVeryHigh:
@@ -2063,16 +2063,15 @@ func targetSize(cropSize: CGSize, rotateSideward: Bool = false) -> CGSize {
 }
 
 private struct VideoMessageExportSettings {
-    static let maximumDimension: CGFloat = 640.0
-
     let dimensions: CGSize
     let bitrateKbps: Int
 
-    init(sourceSize: CGSize, cropSize: CGSize, rotateSideward: Bool) {
+    init(sourceSize: CGSize, cropSize: CGSize, rotateSideward: Bool, duration: Double) {
+        let luxSettings = LuxSettings.current
         // A quality ceiling must never enlarge a legacy recording or a smaller crop.
         let scale = min(
             1.0,
-            Self.maximumDimension / max(cropSize.width, cropSize.height),
+            CGFloat(luxSettings.roundSquare ? 2160 : LuxSettings.circleSide) / max(cropSize.width, cropSize.height),
             sourceSize.width / cropSize.width,
             sourceSize.height / cropSize.height
         )
@@ -2080,7 +2079,7 @@ private struct VideoMessageExportSettings {
             cropSize: CGSize(width: cropSize.width * scale, height: cropSize.height * scale),
             rotateSideward: rotateSideward
         )
-        self.bitrateKbps = LuxSettings.current.roundVideoBitrate(side: Int(max(self.dimensions.width, self.dimensions.height))) / 1000
+        self.bitrateKbps = luxSettings.roundVideoBitrate(side: Int(max(self.dimensions.width, self.dimensions.height)), duration: duration) / 1000
     }
 }
 
@@ -2135,7 +2134,9 @@ public func recommendedVideoExportConfiguration(values: MediaEditorValues, durat
         let rotateSideward = values.cropOrientation?.isSideward ?? false
         let resultSize: CGSize
         if qualityPreset == .videoMessage {
-            let settings = VideoMessageExportSettings(sourceSize: sourceSize, cropSize: cropSize, rotateSideward: rotateSideward)
+            let resultDuration = values.videoTrimRange.flatMap { $0.upperBound - $0.lowerBound } ?? duration
+            let settings = VideoMessageExportSettings(sourceSize: sourceSize, cropSize: cropSize, rotateSideward: rotateSideward, duration: resultDuration)
+            frameRate = Float(LuxSettings.current.roundVideoFps)
             resultSize = settings.dimensions
             videoBitrate = settings.bitrateKbps
         } else {

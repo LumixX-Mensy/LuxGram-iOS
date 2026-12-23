@@ -38,6 +38,10 @@ private final class FakeRecorder: ManagedAudioRecorder {
     func updateTrimRange(start: Double, end: Double, updatedEnd: Bool, apply: Bool) {
     }
 
+    func setVoice(_ voice: Int32) -> Signal<Bool, NoError> {
+        return .single(false)
+    }
+
     func addSampleTap(_ tap: @escaping (UnsafeBufferPointer<Int16>, Double) -> Void) -> Disposable {
         self.lock.lock()
         let id = self.nextTap

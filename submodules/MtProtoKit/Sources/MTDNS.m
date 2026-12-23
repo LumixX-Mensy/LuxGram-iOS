@@ -8,6 +8,7 @@
 #import <netinet/in.h>
 #import <net/if.h>
 
+#import <MtProtoKit/MTApiEnvironment.h>
 #import <MtProtoKit/MTQueue.h>
 #import <MtProtoKit/MTSignal.h>
 #import <MtProtoKit/MTBag.h>
@@ -221,17 +222,7 @@
 
 @end
 
-static MTDNSDoHResolver _dohResolver = nil;
-
 @implementation MTDNS
-
-+ (MTDNSDoHResolver)dohResolver {
-    return _dohResolver;
-}
-
-+ (void)setDohResolver:(MTDNSDoHResolver)resolver {
-    _dohResolver = [resolver copy];
-}
 
 + (MTSignal *)resolveHostnameNative:(NSString *)hostname port:(int32_t)port {
     return [[MTDNSContext shared] mapToSignal:^MTSignal *(MTDNSContext *context) {
@@ -245,25 +236,39 @@ static MTDNSDoHResolver _dohResolver = nil;
 }
 
 + (MTSignal *)resolveHostnameUniversal:(NSString *)hostname port:(int32_t)port {
-    MTDNSDoHResolver resolver = _dohResolver;
-    if (resolver != nil) {
-        MTSignal *dohSignal = [[MTSignal alloc] initWithGenerator:^id<MTDisposable>(MTSubscriber *subscriber) {
-            resolver(hostname, ^(NSString *result) {
-                if (result != nil) {
-                    [subscriber putNext:result];
-                    [subscriber putCompletion];
-                } else {
-                    [subscriber putError:nil];
-                }
-            });
-            return nil;
-        }];
-        MTSignal *nativeFallback = [[[self resolveHostnameNative:hostname port:port] timeout:10.0 onQueue:[MTQueue concurrentDefaultQueue] orSignal:[MTSignal single:hostname]] take:1];
-        return [[[dohSignal timeout:5.0 onQueue:[MTQueue concurrentDefaultQueue] orSignal:[MTSignal fail:nil]] catch:^MTSignal *(__unused id error) {
-            return nativeFallback;
-        }] take:1];
+    // This used to race the native lookup against an HTTPS query to
+    // https://google.com/resolve, Google's DNS-over-HTTPS reached through a spoofed Host
+    // header. That endpoint answers 404 today (verified 2026-09), the status code was
+    // never checked, and only successes were cached - so every connection through a
+    // hostname proxy paid one dead HTTPS round trip, and an unreachable proxy turned that
+    // into hundreds per push in the notification extension (bugs.telegram.org/c/64534).
+    // The native lookup below coalesces concurrent callers and retries every 2 s until
+    // it succeeds; the 10 s bound keeps the old fallback of eventually handing the socket
+    // the bare hostname, so an unresolvable name still fails within the transport's 20 s
+    // watchdog rather than stalling it. `take:1` closes a narrow window: `single:` emits
+    // its next and its completion as two steps, and a native answer landing in between
+    // would reach MTTcpConnection as a second address and make it call connectToHost:
+    // again on a socket that is already connecting.
+    MTSignal *native = [[[self resolveHostnameNative:hostname port:port] timeout:10.0 onQueue:[MTQueue concurrentDefaultQueue] orSignal:[MTSignal single:hostname]] take:1];
+    // LuxGram: with its private DNS the name is asked for over HTTPS first.
+    void (^resolver)(NSString *, void (^)(NSString *)) = LuxNetwork.resolver;
+    if (resolver == nil) {
+        return native;
     }
-    return [[[self resolveHostnameNative:hostname port:port] timeout:10.0 onQueue:[MTQueue concurrentDefaultQueue] orSignal:[MTSignal single:hostname]] take:1];
+    MTSignal *asked = [[MTSignal alloc] initWithGenerator:^id<MTDisposable>(MTSubscriber *subscriber) {
+        resolver(hostname, ^(NSString *address) {
+            if (address.length != 0) {
+                [subscriber putNext:address];
+                [subscriber putCompletion];
+            } else {
+                [subscriber putError:nil];
+            }
+        });
+        return nil;
+    }];
+    return [[[asked timeout:6.0 onQueue:[MTQueue concurrentDefaultQueue] orSignal:[MTSignal fail:nil]] catch:^MTSignal *(__unused id error) {
+        return native;
+    }] take:1];
 }
 
 @end

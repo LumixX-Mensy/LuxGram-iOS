@@ -7381,7 +7381,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
     }
     
     override public func tabBarItemHasDoubleTapAction() -> Bool {
-        return false
+        return self.isSettings // LuxGram: two quick taps go to the next account
     }
     
     override public func tabBarItemPerformDoubleTapAction() {
@@ -7444,6 +7444,8 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
                 f(.dismissWithoutContent)
             })))*/
         }
+        
+        items.append(contentsOf: luxTabMenuItems(strings: strings, tab: .settings))
         
         let controller = makeContextController(presentationData: self.presentationData, source: .reference(SettingsTabBarContextReferenceContentSource(controller: self, sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
         self.context.sharedContext.mainWindow?.presentInGlobalOverlay(controller)

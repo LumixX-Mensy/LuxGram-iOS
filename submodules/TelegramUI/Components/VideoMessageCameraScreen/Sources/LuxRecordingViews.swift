@@ -31,7 +31,7 @@ struct LuxRecordedSize {
 }
 
 /// What the camera records now: time, resolution, frames, bitrate, whether it is steadied and how much it takes.
-func luxRecordingDescription(strings: PresentationStrings, seconds: Double, side: Int, bitrate: Int, isStabilized: Bool, bytes: Int64) -> String {
+func luxRecordingDescription(strings: PresentationStrings, seconds: Double, side: Int, fps: Int, bitrate: Int, isStabilized: Bool, bytes: Int64) -> String {
     let separator = luxString(strings, en: ".", ru: ",")
     let number: (Double) -> String = { value in
         return String(format: "%.1f", value).replacingOccurrences(of: ".", with: separator)
@@ -39,8 +39,8 @@ func luxRecordingDescription(strings: PresentationStrings, seconds: Double, side
     let whole = Int(seconds)
     var parts: [String] = []
     parts.append(String(format: "%d:%02d", whole / 60, whole % 60))
-    parts.append("\(side)p")
-    parts.append(luxString(strings, en: "30 FPS", ru: "30 к/с"))
+    parts.append(side >= 2160 ? "4K" : "\(side)p")
+    parts.append("\(fps)" + luxString(strings, en: " FPS", ru: " к/с"))
     parts.append(number(Double(bitrate) / 1_000_000.0) + luxString(strings, en: " Mbps", ru: " Мбит/с"))
     if isStabilized {
         parts.append(luxString(strings, en: "steady", ru: "стаб."))
@@ -149,9 +149,73 @@ final class LuxExposureSlider: UIView {
         self.changed(0.0)
     }
 
-    func update(frame: CGRect) {
-        self.frame = frame
-        self.layer.cornerRadius = frame.height / 2.0
+    override func layoutSubviews() {
+        super.layoutSubviews()
+
+        self.layer.cornerRadius = self.bounds.height / 2.0
+        self.slider.frame = self.bounds.insetBy(dx: 14.0, dy: 0.0)
+    }
+}
+
+/// Closer to the right, to the left the picture as the camera sees it. Two taps bring it back there.
+final class LuxZoomSlider: UIView {
+    private static let maximumZoom: CGFloat = 10.0
+
+    private let slider: UISlider
+    private let changed: (CGFloat) -> Void
+
+    init(changed: @escaping (CGFloat) -> Void) {
+        self.slider = UISlider()
+        self.changed = changed
+
+        super.init(frame: CGRect())
+
+        self.backgroundColor = UIColor(white: 0.0, alpha: 0.35)
+        self.clipsToBounds = true
+
+        self.slider.minimumValue = 0.0
+        self.slider.maximumValue = 1.0
+        self.slider.value = 0.0
+        self.slider.minimumTrackTintColor = UIColor(white: 1.0, alpha: 0.9)
+        self.slider.maximumTrackTintColor = UIColor(white: 1.0, alpha: 0.3)
+        let configuration = UIImage.SymbolConfiguration(pointSize: 15.0, weight: .medium)
+        self.slider.minimumValueImage = UIImage(systemName: "minus.magnifyingglass", withConfiguration: configuration)
+        self.slider.maximumValueImage = UIImage(systemName: "plus.magnifyingglass", withConfiguration: configuration)
+        self.slider.tintColor = .white
+        self.slider.addTarget(self, action: #selector(self.sliderChanged), for: .valueChanged)
+        self.addSubview(self.slider)
+
+        let doubleTap = UITapGestureRecognizer(target: self, action: #selector(self.reset))
+        doubleTap.numberOfTapsRequired = 2
+        self.addGestureRecognizer(doubleTap)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    /// Every step to the right makes the picture larger by the same part.
+    var zoom: CGFloat {
+        return pow(LuxZoomSlider.maximumZoom, CGFloat(self.slider.value))
+    }
+
+    func setAccessibility(label: String) {
+        self.slider.accessibilityLabel = label
+    }
+
+    @objc private func sliderChanged() {
+        self.changed(self.zoom)
+    }
+
+    @objc private func reset() {
+        self.slider.setValue(0.0, animated: true)
+        self.changed(1.0)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+
+        self.layer.cornerRadius = self.bounds.height / 2.0
         self.slider.frame = self.bounds.insetBy(dx: 14.0, dy: 0.0)
     }
 }

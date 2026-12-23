@@ -4011,7 +4011,7 @@ public class ChatListControllerImpl: TelegramBaseController, ChatListController,
                     selectedEntryId = .all
                 }
             }
-            let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil
+            let filtersLimit = isPremium == false && !LuxSettings.current.moreFolders ? limits.maxFoldersCount : nil
             strongSelf.tabContainerData = (resolvedItems, false, filtersLimit)
             var availableFilters: [ChatListContainerNodeFilter] = []
             var hasAllChats = false
@@ -6746,7 +6746,7 @@ public func presentChatListTabBarMenu(
                 let filterType = chatListFilterType(data)
                 var badge: ContextMenuActionBadge?
                 var isDisabled = false
-                if !isPremium && filterCount >= limits.maxFoldersCount {
+                if !isPremium && !LuxSettings.current.moreFolders && filterCount >= limits.maxFoldersCount {
                     isDisabled = true
                 }
                 
@@ -6807,6 +6807,8 @@ public func presentChatListTabBarMenu(
                 filterCount += 1
             }
         }
+        
+        items.append(contentsOf: luxTabMenuItems(strings: presentationData.strings, tab: .chats))
         
         let controller = makeContextController(context: context, presentationData: presentationData, source: .reference(ChatListTabBarContextReferenceContentSource(sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
         context.sharedContext.mainWindow?.presentInGlobalOverlay(controller)

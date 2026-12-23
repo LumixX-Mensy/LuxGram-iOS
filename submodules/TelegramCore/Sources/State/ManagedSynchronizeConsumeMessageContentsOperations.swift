@@ -73,7 +73,7 @@ func managedSynchronizeConsumeMessageContentOperations(postbox: Postbox, network
             var messageIds: [MessageId] = []
             var seen = Set<MessageId>()
             for entry in entries {
-                if let operation = entry.contents as? SynchronizeConsumeMessageContentsOperation {
+                if let operation = entry.contents as? SynchronizeConsumeMessageContentsOperation, operation.luxBurn || !LuxSettings.current.hidesRead(in: operation.messageIds.first?.peerId) {
                     for id in operation.messageIds where !seen.contains(id) {
                         seen.insert(id)
                         messageIds.append(id)
@@ -83,7 +83,7 @@ func managedSynchronizeConsumeMessageContentOperations(postbox: Postbox, network
             guard let peerId = entries.first?.peerId, !messageIds.isEmpty else {
                 return .complete()
             }
-            return synchronizeConsumeMessageContents(transaction: transaction, network: network, stateManager: stateManager, peerId: peerId, operation: SynchronizeConsumeMessageContentsOperation(messageIds: messageIds), once: attempt)
+            return synchronizeConsumeMessageContents(transaction: transaction, network: network, stateManager: stateManager, peerId: peerId, operation: SynchronizeConsumeMessageContentsOperation(messageIds: messageIds, luxBurn: true), once: attempt)
         }))
     }
     return Signal { _ in
@@ -130,8 +130,8 @@ func managedSynchronizeConsumeMessageContentOperations(postbox: Postbox, network
 }
 
 private func synchronizeConsumeMessageContents(transaction: Transaction, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeConsumeMessageContentsOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
-    // LuxGram's ghost mode: the sender does not learn that a voice or video message was played.
-    if LuxSettings.current.ghostFlags(for: peerId.id._internalGetInt64Value()).hideRead {
+    // LuxGram's ghost mode: the sender does not learn that a voice or video message was played, unless the user burned it.
+    if LuxSettings.current.hidesRead(in: peerId) && !operation.luxBurn {
         return .complete()
     }
     if peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup {

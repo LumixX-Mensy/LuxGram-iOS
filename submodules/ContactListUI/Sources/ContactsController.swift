@@ -688,6 +688,8 @@ public class ContactsController: ViewController {
             })
         })))
         
+        items.append(contentsOf: luxTabMenuItems(strings: self.presentationData.strings, tab: .contacts))
+        
         let controller = makeContextController(presentationData: self.presentationData, source: .reference(ContactsTabBarContextReferenceContentSource(controller: self, sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
         self.context.sharedContext.mainWindow?.presentInGlobalOverlay(controller)
     }

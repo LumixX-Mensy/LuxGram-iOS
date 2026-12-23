@@ -23,6 +23,8 @@ public struct ChatMediaSendItem {
     public var stickers: [TelegramMediaFile]
     public var options: ChatMediaSendItemOptions
     public var fileName: String?
+    /// What was not changed goes as the file of the library, see `LuxSettings.sendOriginal`.
+    public var sendsOriginal = false
     var preparedImage: TelegramMediaImage?
     var convertedGif: ChatMediaSendConvertedGif?
     var preparedLivePhoto: ChatMediaSendPreparedLivePhoto?

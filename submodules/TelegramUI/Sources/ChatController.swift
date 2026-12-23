@@ -428,6 +428,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     var audioRecorder = Promise<ManagedAudioRecorder?>()
     var audioRecorderDisposable: Disposable?
     var audioRecorderStatusDisposable: Disposable?
+    /// While a recorded voice message is said again with another voice, it isn't sent: it would go with the voice before.
+    var luxIsChangingVoice = false
+    var luxSendAfterVoice: (() -> Void)?
     
     var videoRecorderValue: VideoMessageCameraScreen?
     var videoRecorder = Promise<VideoMessageCameraScreen?>()
@@ -472,6 +475,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
     var canReadHistoryDisposable: Disposable?
+    /// LuxGram: over a chat with a password, see `LuxChatCover.swift`.
+    var luxCover: LuxChatCoverView?
+    var luxLockDisposable: Disposable?
     var computedCanReadHistoryPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     // Screen-capture reporting must not follow canReadHistoryValue: that is also cleared while
     // sheets and context menus (attachment menu, message menus) are shown over a still-visible
@@ -1999,6 +2005,31 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
             if Namespaces.Message.allEphemeral.contains(message.id.namespace) {
                 return
+            }
+            if case .default = reaction {
+                // Only a double tap asks for the default reaction. LuxGram lets the user choose what it does.
+                switch LuxSettings.current.doubleTap {
+                case 1:
+                    return
+                case 2:
+                    if let controllerInteraction = strongSelf.controllerInteraction, case .reply = controllerInteraction.canSetupReply(message) {
+                        controllerInteraction.setupReply(message.id)
+                    }
+                    return
+                case 3:
+                    if let text = messages.first(where: { !$0.text.isEmpty })?.text, !message.isCopyProtected() {
+                        strongSelf.controllerInteraction?.copyText(text)
+                    }
+                    return
+                case 4:
+                    // Somebody else's message cannot be edited, there the reaction stays.
+                    if !message.flags.contains(.Incoming) {
+                        strongSelf.interfaceInteraction?.setupEditMessage(message.id, { _ in })
+                        return
+                    }
+                default:
+                    break
+                }
             }
             if case .default = reaction, strongSelf.chatLocation.peerId == strongSelf.context.account.peerId {
                 return
@@ -6889,9 +6920,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             context.sharedContext.applicationBindings.applicationInForeground,
             self.canReadHistory.get(),
             self.hasBrowserOrAppInFront.get(),
-            context.sharedContext.applicationBindings.chatReadsHeld
-        ) |> map { inForeground, globallyEnabled, hasBrowserOrWebAppInFront, chatReadsHeld in
-            return inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
+            context.sharedContext.applicationBindings.chatReadsHeld,
+            // LuxGram: nothing is read in a chat that is closed with a password.
+            chatLocation.peerId.flatMap { LuxChatLocks.shared.lockedSignal($0) } ?? .single(false)
+        ) |> map { inForeground, globallyEnabled, hasBrowserOrWebAppInFront, chatReadsHeld, isLocked in
+            return inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld && !isLocked
         } |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             if let strongSelf = self, strongSelf.canReadHistoryValue != value {
                 strongSelf.canReadHistoryValue = value
@@ -6963,6 +6996,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     deinit {
+        self.luxLockDisposable?.dispose()
         self.isOnScreenPromise.set(false)
         let _ = ChatControllerCount.modify { value in
             return value - 1
@@ -7193,10 +7227,10 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         let presentationTheme: PresentationTheme
         if let forcedNavigationBarTheme = self.forcedNavigationBarTheme {
             presentationTheme = forcedNavigationBarTheme
-            navigationBarTheme = NavigationBarTheme(rootControllerTheme: forcedNavigationBarTheme, hideBadge: true, edgeEffectColor: .clear, glassStyle: self.presentationInterfaceState.preferredGlassType == .clear ? .clear : .default)
+            navigationBarTheme = NavigationBarTheme(rootControllerTheme: forcedNavigationBarTheme, hideBadge: true, edgeEffectColor: .clear, glassStyle: self.presentationInterfaceState.preferredGlassType == .clear ? .clear : .default, glassTintColor: luxChatBarTint(isDark: forcedNavigationBarTheme.overallDarkAppearance))
         } else {
             presentationTheme = self.presentationData.theme
-            navigationBarTheme = NavigationBarTheme(rootControllerTheme: self.presentationData.theme, hideBadge: false, edgeEffectColor: .clear, glassStyle: self.presentationInterfaceState.preferredGlassType == .clear ? .clear : .default)
+            navigationBarTheme = NavigationBarTheme(rootControllerTheme: self.presentationData.theme, hideBadge: false, edgeEffectColor: .clear, glassStyle: self.presentationInterfaceState.preferredGlassType == .clear ? .clear : .default, glassTintColor: luxChatBarTint(isDark: self.presentationData.theme.overallDarkAppearance))
         }
         
         self.navigationBar?.updatePresentationData(NavigationBarPresentationData(theme: navigationBarTheme, strings: NavigationBarStrings(presentationStrings: self.presentationData.strings)), transition: .immediate)
@@ -7582,6 +7616,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
             self.updateStatusBarPresentation()
         }
+        self.luxWatchLock()
     }
     
     override public func viewWillAppear(_ animated: Bool) {
@@ -7767,6 +7802,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: true)
         
         self.didAppear = true
+        self.luxAskPassword()
         
         if self.companionEventsDisposable == nil {
             self.startCompanionEvents()
@@ -7792,7 +7828,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         if case .standard(.default) = self.presentationInterfaceState.mode, self.raiseToListen == nil {
             self.raiseToListen = RaiseToListenManager(shouldActivate: { [weak self] in
                 if let strongSelf = self, strongSelf.isNodeLoaded && strongSelf.canReadHistoryValue, strongSelf.presentationInterfaceState.interfaceState.editMessage == nil, strongSelf.globalControlPanelsContext?.playlistStateAndType == nil {
-                    if !strongSelf.context.sharedContext.currentMediaInputSettings.with({ $0.enableRaiseToSpeak }) {
+                    if !strongSelf.context.sharedContext.currentMediaInputSettings.with({ $0.enableRaiseToSpeak }) || LuxSettings.current.onlySpeaker {
                         return false
                     }
                     
