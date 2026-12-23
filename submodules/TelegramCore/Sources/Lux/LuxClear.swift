@@ -1,7 +1,7 @@
 import Foundation
 import Postbox
 import SwiftSignalKit
-import TelegramApi
+internal import TelegramApi
 import MtProtoKit
 
 // Empties a group, a channel or a discussion for everybody, as if it had just been created. Telegram itself does it at
@@ -195,7 +195,7 @@ public let luxExceptionsOption = Data("lux.exceptions".utf8)
 public func luxClearExcept(account: Account, peerId: PeerId, messageIds: [MessageId]) -> Signal<Int, NoError> {
     let postbox = account.postbox
     let network = account.network
-    let stateManager = account.stateManager
+    let stateManager: AccountStateManager = account.stateManager
     let kept = Set(messageIds)
     return postbox.transaction { transaction -> ([Peer], Set<Int32>) in
         var peers: [Peer] = []
