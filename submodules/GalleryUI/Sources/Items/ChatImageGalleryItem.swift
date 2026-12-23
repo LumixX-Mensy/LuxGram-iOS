@@ -520,7 +520,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
         guard allowed.count < image.representations.count else {
             return reference
         }
-        return reference.withMedia(TelegramMediaImage(imageId: image.imageId, representations: allowed, immediateThumbnailData: image.immediateThumbnailData, reference: image.reference, partialReference: image.partialReference, flags: image.flags))
+        return reference.withMedia(TelegramMediaImage(imageId: image.imageId, representations: allowed, immediateThumbnailData: image.immediateThumbnailData, reference: image.reference, partialReference: image.partialReference, flags: image.flags, video: image.video))
     }
 
     private func luxChoosePhotoSide(_ side: Int32) {
@@ -560,7 +560,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
                 c?.popItems()
             })))
             items.append(.separator)
-            let add: (String, String?, Int32, Bool) -> Void = { title, value, side, isChosen in
+            let add: (String, String?, Int32, Bool) -> Void = { [weak self] title, value, side, isChosen in
                 let layout: ContextMenuActionItemTextLayout
                 if let value {
                     layout = .secondLineWithValue(value)

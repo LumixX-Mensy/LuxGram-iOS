@@ -1506,11 +1506,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                         self.mainWindow.viewController = context.rootController
                     } else {
                         // LuxGram: Santa brings another account
-                        LuxSleighFlight.fly(over: self.mainWindow.hostView.containerView, change: { [weak self] in
-                            guard let self, self.contextValue === context else {
+                        LuxSleighFlight.fly(over: self.mainWindow.hostView.containerView, change: { [weak appDelegate = self] in
+                            guard let appDelegate, appDelegate.contextValue === context else {
                                 return nil
                             }
-                            self.mainWindow.viewController = context.rootController
+                            appDelegate.mainWindow.viewController = context.rootController
                             return context.rootController.view
                         })
                     }
