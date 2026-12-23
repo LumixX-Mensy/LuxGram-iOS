@@ -56,10 +56,11 @@ func chatMediaSendMessage(media: EngineRawMedia, mediaReference: AnyMediaReferen
     if !caption.entities.isEmpty {
         attributes.append(TextEntitiesMessageAttribute(entities: caption.entities))
     }
+    let isLossless = LuxSettings.current.sendPhotosLossless && media is TelegramMediaImage
     return LegacyAssetPickerEnqueueMessage(
         message: .message(text: caption.text, attributes: attributes, inlineStickers: [:], mediaReference: mediaReference ?? .standalone(media: media), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: caption.bubbleUpEmojiOrStickersets),
         uniqueId: uniqueId,
-        isFile: false
+        isFile: isLossless
     )
 }
 

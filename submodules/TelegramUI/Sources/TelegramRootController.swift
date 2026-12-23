@@ -222,24 +222,11 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         // Created even when hidden, like the calls tab: `updateRootControllers` shows and hides it.
         let newsController = NewsScreen(context: self.context)
         
-        var controllers: [ViewController] = []
-        
         let contactsController = ContactsController(context: self.context)
         contactsController.switchToChatsController = {  [weak self] in
             self?.openChatsController(activateSearch: false)
         }
-        if !showNewsTab {
-            controllers.append(contactsController)
-        }
-        
-        if showCallsTab {
-            controllers.append(callListController)
-        }
-        if showNewsTab {
-            controllers.append(newsController)
-        }
-        controllers.append(chatListController)
-        
+
         var restoreSettignsController: (ViewController & SettingsController)?
         if let sharedContext = self.context.sharedContext as? SharedAccountContextImpl {
             restoreSettignsController = sharedContext.switchingData.settingsController
@@ -248,9 +235,7 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         if let sharedContext = self.context.sharedContext as? SharedAccountContextImpl {
             sharedContext.switchingData = (nil, nil, nil, nil)
         }
-        
-        // Settings v2 (`SettingsScreen`) when the process latched it (`SharedAccountContextImpl.latchSettingsV2`), else
-        // today's tab.
+
         let accountSettingsController: PeerInfoScreen
         if (self.context.sharedContext as? SharedAccountContextImpl)?.settingsV2Enabled == true {
             let settingsScreen = SettingsScreen(context: self.context)
@@ -267,8 +252,38 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
             }
             strongSelf.pushViewController(debugController(sharedContext: strongSelf.context.sharedContext, context: strongSelf.context))
         }
-        controllers.append(accountSettingsController)
-                
+
+        let luxSettings = LuxSettings.current
+        let luxHidden = Set(luxSettings.hiddenTabs)
+        let tabMap: [String: ViewController] = {
+            var map: [String: ViewController] = [:]
+            if showNewsTab {
+                map["contacts"] = newsController
+            } else {
+                map["contacts"] = contactsController
+            }
+            if showCallsTab {
+                map["calls"] = callListController
+            }
+            map["chats"] = chatListController
+            map["settings"] = accountSettingsController
+            return map
+        }()
+
+        var controllers: [ViewController] = []
+        for tabId in luxSettings.tabOrder {
+            if luxHidden.contains(tabId) { continue }
+            if let vc = tabMap[tabId] {
+                controllers.append(vc)
+            }
+        }
+        for (tabId, vc) in tabMap where !luxSettings.tabOrder.contains(tabId) && !luxHidden.contains(tabId) {
+            controllers.append(vc)
+        }
+        if controllers.isEmpty {
+            controllers.append(chatListController)
+        }
+
         let chatsIndex = controllers.firstIndex(where: { $0 === chatListController }) ?? 0
         tabBarController.setControllers(controllers, selectedIndex: restoreSettignsController != nil ? (controllers.count - 1) : chatsIndex)
         
@@ -285,20 +300,40 @@ public final class TelegramRootController: NavigationController, TelegramRootCon
         guard let rootTabController = self.rootTabController as? TabBarControllerImpl else {
             return
         }
-        var controllers: [ViewController] = []
-        if !showNewsTab {
-            controllers.append(self.contactsController!)
-        }
-        if showCallsTab {
-            controllers.append(self.callListController!)
-        }
-        if showNewsTab, let newsController = self.newsController {
-            controllers.append(newsController)
-        }
-        controllers.append(self.chatListController!)
-        controllers.append(self.accountSettingsController!)
 
-        // A removed selected tab would otherwise fall back to index 0 (Contacts): select Chats instead.
+        let luxSettings = LuxSettings.current
+        let luxHidden = Set(luxSettings.hiddenTabs)
+        let tabMap: [String: ViewController?] = {
+            var map: [String: ViewController?] = [:]
+            if showNewsTab {
+                map["contacts"] = self.newsController
+            } else {
+                map["contacts"] = self.contactsController
+            }
+            if showCallsTab {
+                map["calls"] = self.callListController
+            }
+            map["chats"] = self.chatListController
+            map["settings"] = self.accountSettingsController
+            return map
+        }()
+
+        var controllers: [ViewController] = []
+        for tabId in luxSettings.tabOrder {
+            if luxHidden.contains(tabId) { continue }
+            if let vc = tabMap[tabId] ?? nil {
+                controllers.append(vc)
+            }
+        }
+        for (tabId, vc) in tabMap where !luxSettings.tabOrder.contains(tabId) && !luxHidden.contains(tabId) {
+            if let vc = vc {
+                controllers.append(vc)
+            }
+        }
+        if controllers.isEmpty, let chatList = self.chatListController {
+            controllers.append(chatList)
+        }
+
         var selectedIndex: Int?
         if let currentController = rootTabController.currentController, !controllers.contains(where: { $0 === currentController }) {
             selectedIndex = controllers.firstIndex(where: { $0 === self.chatListController })

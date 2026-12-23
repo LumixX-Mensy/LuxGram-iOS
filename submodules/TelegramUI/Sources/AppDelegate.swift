@@ -21,6 +21,7 @@ import UndoUI
 import LegacyUI
 import PassportUI
 import SettingsUI
+import MtProtoKit
 import AppBundle
 import UrlHandling
 import OpenSSLEncryptionProvider
@@ -342,6 +343,36 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
         testIsLaunched = true
+        LuxSettings.recordLogin()
+        Font.customFontName = LuxSettings.current.customFontName
+        if LuxSettings.current.dnsOverHttps {
+            let server = LuxSettings.current.customDnsServer.isEmpty ? "https://1.1.1.1/dns-query" : LuxSettings.current.customDnsServer
+            MTDNS.dohResolver = { hostname, completion in
+                let urlString = "\(server)?name=\(hostname)&type=A"
+                guard let url = URL(string: urlString) else {
+                    completion(nil)
+                    return
+                }
+                var request = URLRequest(url: url)
+                request.setValue("application/dns-json", forHTTPHeaderField: "Accept")
+                request.timeoutInterval = 5.0
+                URLSession.shared.dataTask(with: request) { data, _, _ in
+                    guard let data = data,
+                          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                          let answers = json["Answer"] as? [[String: Any]] else {
+                        completion(nil)
+                        return
+                    }
+                    for answer in answers {
+                        if let type = answer["type"] as? Int, type == 1, let ip = answer["data"] as? String {
+                            completion(ip)
+                            return
+                        }
+                    }
+                    completion(nil)
+                }.resume()
+            }
+        }
         CrashReportCollector.shared.start()
         // Before any account asks for the speech model list: the library's version and this build.
         ChatInputDictationModels.registerClient()
@@ -443,6 +474,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.nativeWindow = window
         
         luxInstallSnow(in: window)
+        luxInstallAnimatedTheme(in: window)
         
         hostView.containerView.layer.addSublayer(MetalEngine.shared.rootLayer)
         // On the first start after an update, compile the pipelines that would otherwise stall their first use.

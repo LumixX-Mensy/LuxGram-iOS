@@ -32,6 +32,7 @@ import ChatSendMessageActionUI
 import ChatControllerInteraction
 import LottieComponent
 import GlassBackgroundComponent
+import AVFoundation
 
 private func storeUneditedVideoMessage(
     path: String,
@@ -1007,6 +1008,7 @@ public class VideoMessageCameraScreen: ViewController {
         fileprivate let luxIsSquare: Bool
         private var luxInfoView: LuxRecordInfoView?
         private var luxExposureView: LuxExposureSlider?
+        private var luxGalleryButton: UIButton?
         private var luxRecordedSize = LuxRecordedSize()
         /// The segment that is recorded now: its file and how long it is.
         fileprivate var luxRecording: (path: String, seconds: Double)?
@@ -1055,7 +1057,7 @@ public class VideoMessageCameraScreen: ViewController {
         fileprivate let startRecording = ActionSlot<Void>()
         fileprivate let stopRecording = ActionSlot<Void>()
         fileprivate let cancelRecording = ActionSlot<Void>()
-        private let completion = ActionSlot<VideoMessageCameraScreen.CaptureResult>()
+        fileprivate let completion = ActionSlot<VideoMessageCameraScreen.CaptureResult>()
                 
         var cameraState: CameraState {
             didSet {
@@ -1187,7 +1189,18 @@ public class VideoMessageCameraScreen: ViewController {
                 exposureView.setAccessibility(label: luxString(self.presentationData.strings, en: "Exposure", ru: "Выдержка"))
                 self.luxExposureView = exposureView
             }
-            
+
+            if luxSettings.roundFromGallery {
+                let btn = UIButton(type: .system)
+                btn.setImage(UIImage(systemName: "photo.on.rectangle"), for: .normal)
+                btn.tintColor = .white
+                btn.backgroundColor = UIColor(white: 0, alpha: 0.4)
+                btn.layer.cornerRadius = 20
+                btn.addTarget(self, action: #selector(self.luxGalleryTapped), for: .touchUpInside)
+                self.luxGalleryButton = btn
+                self.containerView.addSubview(btn)
+            }
+
             self.completion.connect { [weak self] result in
                 if let self {
                     self.addCaptureResult(result)
@@ -1949,6 +1962,24 @@ public class VideoMessageCameraScreen: ViewController {
                 exposureView.isUserInteractionEnabled = isRecording
                 transition.setAlpha(view: exposureView, alpha: isRecording ? 1.0 : 0.0)
             }
+            if let galleryButton = self.luxGalleryButton {
+                let btnSize: CGFloat = 40.0
+                let btnX = previewFrame.maxX + 8.0
+                let btnY = previewFrame.midY - btnSize / 2.0
+                galleryButton.frame = CGRect(x: btnX, y: btnY, width: btnSize, height: btnSize)
+                transition.setAlpha(view: galleryButton, alpha: isRecording ? 0.0 : 1.0)
+                galleryButton.isUserInteractionEnabled = !isRecording
+            }
+        }
+
+        @objc private func luxGalleryTapped() {
+            guard let controller = self.controller else { return }
+            let picker = UIImagePickerController()
+            picker.sourceType = .photoLibrary
+            picker.mediaTypes = ["public.movie"]
+            picker.videoMaximumDuration = 60.0
+            picker.delegate = controller
+            controller.present(picker, animated: true)
         }
     }
 
@@ -2522,6 +2553,107 @@ public class VideoMessageCameraScreen: ViewController {
     
     public func makeSendMessageContextPreview() -> ChatSendMessageContextScreenMediaPreview? {
         return VideoMessageSendMessageContextPreview(node: self.node)
+    }
+}
+
+extension VideoMessageCameraScreen: UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+    public func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true)
+    }
+
+    public func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+        picker.dismiss(animated: true)
+        guard let url = info[.mediaURL] as? URL else { return }
+        let asset = AVURLAsset(url: url)
+        let duration = CMTimeGetSeconds(asset.duration)
+        guard duration > 0 else { return }
+
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.appliesPreferredTrackTransform = true
+        generator.maximumSize = CGSize(width: 400, height: 400)
+        let time = CMTimeMake(value: 0, timescale: 1)
+        var thumbnail = UIImage()
+        if let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) {
+            thumbnail = UIImage(cgImage: cgImage)
+        }
+
+        var dimensions = PixelDimensions(width: 400, height: 400)
+        if let track = asset.tracks(withMediaType: .video).first {
+            let size = track.naturalSize.applying(track.preferredTransform)
+            let side = Int32(min(abs(size.width), abs(size.height)))
+            dimensions = PixelDimensions(width: side, height: side)
+        }
+
+        let tempPath = NSTemporaryDirectory() + "/luxround_\(Int64.random(in: 0..<Int64.max)).mp4"
+        luxCropVideoToSquare(asset: asset, outputPath: tempPath, maxDuration: 60.0) { [weak self] success in
+            DispatchQueue.main.async {
+                guard let self, success else { return }
+                let result = VideoMessageCameraScreen.CaptureResult.video(
+                    VideoMessageCameraScreen.CaptureResult.Video(
+                        videoPath: tempPath,
+                        dimensions: dimensions,
+                        duration: min(duration, 60.0),
+                        thumbnail: thumbnail
+                    )
+                )
+                self.node.completion.invoke(result)
+            }
+        }
+    }
+}
+
+private func luxCropVideoToSquare(asset: AVAsset, outputPath: String, maxDuration: Double, completion: @escaping (Bool) -> Void) {
+    guard let videoTrack = asset.tracks(withMediaType: .video).first else {
+        completion(false)
+        return
+    }
+    let naturalSize = videoTrack.naturalSize.applying(videoTrack.preferredTransform)
+    let width = abs(naturalSize.width)
+    let height = abs(naturalSize.height)
+    let side = min(width, height)
+
+    let composition = AVMutableComposition()
+    let duration = min(asset.duration, CMTimeMakeWithSeconds(maxDuration, preferredTimescale: 600))
+    let range = CMTimeRangeMake(start: .zero, duration: duration)
+
+    guard let compositionVideoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+        completion(false)
+        return
+    }
+    try? compositionVideoTrack.insertTimeRange(range, of: videoTrack, at: .zero)
+
+    if let audioTrack = asset.tracks(withMediaType: .audio).first,
+       let compositionAudioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+        try? compositionAudioTrack.insertTimeRange(range, of: audioTrack, at: .zero)
+    }
+
+    let videoComposition = AVMutableVideoComposition()
+    videoComposition.renderSize = CGSize(width: side, height: side)
+    videoComposition.frameDuration = CMTimeMake(value: 1, timescale: 30)
+
+    let instruction = AVMutableVideoCompositionInstruction()
+    instruction.timeRange = CMTimeRangeMake(start: .zero, duration: duration)
+
+    let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: compositionVideoTrack)
+    let tx = -(width - side) / 2.0
+    let ty = -(height - side) / 2.0
+    var transform = videoTrack.preferredTransform
+    transform = transform.concatenating(CGAffineTransform(translationX: tx, y: ty))
+    layerInstruction.setTransform(transform, at: .zero)
+    instruction.layerInstructions = [layerInstruction]
+    videoComposition.instructions = [instruction]
+
+    let outputURL = URL(fileURLWithPath: outputPath)
+    try? FileManager.default.removeItem(at: outputURL)
+    guard let exportSession = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetMediumQuality) else {
+        completion(false)
+        return
+    }
+    exportSession.outputURL = outputURL
+    exportSession.outputFileType = .mp4
+    exportSession.videoComposition = videoComposition
+    exportSession.exportAsynchronously {
+        completion(exportSession.status == .completed)
     }
 }
 

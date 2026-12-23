@@ -24,6 +24,11 @@ public struct LuxSettings: Codable, Equatable {
     public var snow: Bool = true
     public var hidePhone: Bool = false
     public var folderTags: Bool = false
+    public var disableLiquidGlass: Bool = false
+    public var animatedTheme: Int32 = 0
+
+    // Login tracking.
+    public var lastLoginTimestamp: Double = 0
 
     // Video messages.
     public var roundSquare: Bool = false
@@ -31,6 +36,63 @@ public struct LuxSettings: Codable, Equatable {
     public var roundExposure: Bool = true
     public var roundSide: Int32 = 480
     public var roundBitrate: Int32 = 0
+    public var roundFromGallery: Bool = true
+
+    // Premium & limits.
+    public var localPremium: Bool = false
+    public var bypassFolderLimit: Bool = false
+
+    // View once.
+    public var bypassViewOnce: Bool = false
+
+    // Editing.
+    public var doubleTapEdit: Bool = false
+
+    // Device.
+    public var spoofDevice: String = ""
+    public var spoofSystemVersion: String = ""
+
+    // Location.
+    public var spoofLocationEnabled: Bool = false
+    public var spoofLatitude: Double = 0
+    public var spoofLongitude: Double = 0
+
+    // Chat passwords.
+    public var chatPasscodes: [String: String] = [:]
+
+    // Per-user ghost mode — peer ID to ghost flags bitmask (1=read, 2=online, 4=typing, 8=stories).
+    public var perChatGhost: [String: Int32] = [:]
+
+    // Voice.
+    public var voicePitchShift: Float = 1.0
+
+    // Translation.
+    public var translationEnabled: Bool = true
+    public var translationLanguage: String = ""
+
+    // Fonts.
+    public var customFontName: String = ""
+
+    // DNS.
+    public var dnsOverHttps: Bool = false
+    public var customDnsServer: String = ""
+
+    // Photo quality.
+    public var sendPhotosLossless: Bool = false
+
+    // PiP.
+    public var pipEnabled: Bool = true
+
+    // Per-chat retention (peer ID → hours, 0 = no auto-delete).
+    public var chatRetention: [String: Int32] = [:]
+
+    // Encrypted backup passphrase (empty = not set).
+    public var backupPassphrase: String = ""
+
+    // Tab bar: order and visibility. Identifiers: "contacts", "calls", "chats", "settings".
+    // Empty array = default order. Hidden tabs won't appear.
+    public var tabOrder: [String] = ["contacts", "calls", "chats", "settings"]
+    public var hiddenTabs: [String] = []
 
     public init() {
     }
@@ -54,11 +116,38 @@ public struct LuxSettings: Codable, Equatable {
         self.snow = try values.decodeIfPresent(Bool.self, forKey: .snow) ?? base.snow
         self.hidePhone = try values.decodeIfPresent(Bool.self, forKey: .hidePhone) ?? base.hidePhone
         self.folderTags = try values.decodeIfPresent(Bool.self, forKey: .folderTags) ?? base.folderTags
+        self.disableLiquidGlass = try values.decodeIfPresent(Bool.self, forKey: .disableLiquidGlass) ?? base.disableLiquidGlass
+        self.animatedTheme = try values.decodeIfPresent(Int32.self, forKey: .animatedTheme) ?? base.animatedTheme
+        self.lastLoginTimestamp = try values.decodeIfPresent(Double.self, forKey: .lastLoginTimestamp) ?? base.lastLoginTimestamp
         self.roundSquare = try values.decodeIfPresent(Bool.self, forKey: .roundSquare) ?? base.roundSquare
         self.roundInfo = try values.decodeIfPresent(Bool.self, forKey: .roundInfo) ?? base.roundInfo
         self.roundExposure = try values.decodeIfPresent(Bool.self, forKey: .roundExposure) ?? base.roundExposure
         self.roundSide = try values.decodeIfPresent(Int32.self, forKey: .roundSide) ?? base.roundSide
         self.roundBitrate = try values.decodeIfPresent(Int32.self, forKey: .roundBitrate) ?? base.roundBitrate
+        self.roundFromGallery = try values.decodeIfPresent(Bool.self, forKey: .roundFromGallery) ?? base.roundFromGallery
+        self.localPremium = try values.decodeIfPresent(Bool.self, forKey: .localPremium) ?? base.localPremium
+        self.bypassFolderLimit = try values.decodeIfPresent(Bool.self, forKey: .bypassFolderLimit) ?? base.bypassFolderLimit
+        self.bypassViewOnce = try values.decodeIfPresent(Bool.self, forKey: .bypassViewOnce) ?? base.bypassViewOnce
+        self.doubleTapEdit = try values.decodeIfPresent(Bool.self, forKey: .doubleTapEdit) ?? base.doubleTapEdit
+        self.spoofDevice = try values.decodeIfPresent(String.self, forKey: .spoofDevice) ?? base.spoofDevice
+        self.spoofSystemVersion = try values.decodeIfPresent(String.self, forKey: .spoofSystemVersion) ?? base.spoofSystemVersion
+        self.spoofLocationEnabled = try values.decodeIfPresent(Bool.self, forKey: .spoofLocationEnabled) ?? base.spoofLocationEnabled
+        self.spoofLatitude = try values.decodeIfPresent(Double.self, forKey: .spoofLatitude) ?? base.spoofLatitude
+        self.spoofLongitude = try values.decodeIfPresent(Double.self, forKey: .spoofLongitude) ?? base.spoofLongitude
+        self.chatPasscodes = try values.decodeIfPresent([String: String].self, forKey: .chatPasscodes) ?? base.chatPasscodes
+        self.perChatGhost = try values.decodeIfPresent([String: Int32].self, forKey: .perChatGhost) ?? base.perChatGhost
+        self.voicePitchShift = try values.decodeIfPresent(Float.self, forKey: .voicePitchShift) ?? base.voicePitchShift
+        self.translationEnabled = try values.decodeIfPresent(Bool.self, forKey: .translationEnabled) ?? base.translationEnabled
+        self.translationLanguage = try values.decodeIfPresent(String.self, forKey: .translationLanguage) ?? base.translationLanguage
+        self.customFontName = try values.decodeIfPresent(String.self, forKey: .customFontName) ?? base.customFontName
+        self.dnsOverHttps = try values.decodeIfPresent(Bool.self, forKey: .dnsOverHttps) ?? base.dnsOverHttps
+        self.customDnsServer = try values.decodeIfPresent(String.self, forKey: .customDnsServer) ?? base.customDnsServer
+        self.sendPhotosLossless = try values.decodeIfPresent(Bool.self, forKey: .sendPhotosLossless) ?? base.sendPhotosLossless
+        self.pipEnabled = try values.decodeIfPresent(Bool.self, forKey: .pipEnabled) ?? base.pipEnabled
+        self.chatRetention = try values.decodeIfPresent([String: Int32].self, forKey: .chatRetention) ?? base.chatRetention
+        self.backupPassphrase = try values.decodeIfPresent(String.self, forKey: .backupPassphrase) ?? base.backupPassphrase
+        self.tabOrder = try values.decodeIfPresent([String].self, forKey: .tabOrder) ?? base.tabOrder
+        self.hiddenTabs = try values.decodeIfPresent([String].self, forKey: .hiddenTabs) ?? base.hiddenTabs
     }
 
     /// Whether any part of the ghost mode is on.
@@ -92,6 +181,50 @@ public struct LuxSettings: Codable, Equatable {
     /// The settings in force now, from any thread.
     public static var current: LuxSettings {
         return LuxSettingsStore.shared.current
+    }
+
+    public var lastLoginFormatted: String {
+        guard self.lastLoginTimestamp > 0 else {
+            return "—"
+        }
+        let date = Date(timeIntervalSince1970: self.lastLoginTimestamp)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "dd.MM.yyyy HH:mm:ss.SSS"
+        return formatter.string(from: date)
+    }
+
+    public func ghostFlags(for peerId: Int64) -> (hideRead: Bool, hideOnline: Bool, hideTyping: Bool, hideStories: Bool) {
+        let key = String(peerId)
+        if let mask = self.perChatGhost[key] {
+            return (mask & 1 != 0, mask & 2 != 0, mask & 4 != 0, mask & 8 != 0)
+        }
+        return (self.hideRead, self.hideOnline, self.hideTyping, self.hideStories)
+    }
+
+    public var effectiveDeviceModel: String {
+        return self.spoofDevice.isEmpty ? "" : self.spoofDevice
+    }
+
+    public var effectiveSystemVersion: String {
+        return self.spoofSystemVersion.isEmpty ? "" : self.spoofSystemVersion
+    }
+
+    public func passcode(for peerId: Int64) -> String? {
+        let key = String(peerId)
+        return self.chatPasscodes[key]
+    }
+
+    public func retentionHours(for peerId: Int64) -> Int32 {
+        let key = String(peerId)
+        return self.chatRetention[key] ?? 0
+    }
+
+    public static func recordLogin() {
+        LuxSettingsStore.shared.update { settings in
+            var settings = settings
+            settings.lastLoginTimestamp = Date().timeIntervalSince1970
+            return settings
+        }
     }
 }
 

@@ -9,6 +9,7 @@ import ItemListUI
 import PresentationDataUtils
 import AccountContext
 import AppBundle
+import PromptUI
 
 /// The pages of the LuxGram settings.
 private enum LuxPage: Equatable {
@@ -18,12 +19,31 @@ private enum LuxPage: Equatable {
     case mark
     case roundSide
     case roundBitrate
+    case animatedThemes
+    case tabBar
 }
 
 /// The link to the channel of LuxGram, like "https://t.me/name". There is no such row while it is empty.
 private let luxChannelLink: String = ""
 
 private let luxDeletedMarks: [String] = ["🗑", "❌", "👻", "🧹"]
+
+struct LuxAnimatedTheme {
+    let id: Int32
+    let en: String
+    let ru: String
+}
+
+private let luxAnimatedThemes: [LuxAnimatedTheme] = [
+    LuxAnimatedTheme(id: 0, en: "None", ru: "Нет"),
+    LuxAnimatedTheme(id: 1, en: "Aurora Borealis", ru: "Северное сияние"),
+    LuxAnimatedTheme(id: 2, en: "Neon Pulse", ru: "Неоновый пульс"),
+    LuxAnimatedTheme(id: 3, en: "Ocean Wave", ru: "Океанская волна"),
+    LuxAnimatedTheme(id: 4, en: "Fireflies", ru: "Светлячки"),
+    LuxAnimatedTheme(id: 5, en: "Stardust", ru: "Звёздная пыль"),
+    LuxAnimatedTheme(id: 6, en: "Cherry Blossom", ru: "Сакура"),
+    LuxAnimatedTheme(id: 7, en: "Cyber Grid", ru: "Кибер-сетка"),
+]
 private let luxRoundSides: [Int32] = [320, 400, 480, 560, 640]
 /// In kilobits per second, zero leaves the choice to LuxGram.
 private let luxRoundBitrates: [Int32] = [0, 1000, 1400, 2000, 3000, 5000, 8000]
@@ -33,12 +53,14 @@ private final class LuxArguments {
     let update: ((LuxSettings) -> LuxSettings) -> Void
     let applyStyle: (Int) -> Void
     let openChannel: () -> Void
+    let editText: (String, String, String) -> Void
 
-    init(open: @escaping (LuxPage) -> Void, update: @escaping ((LuxSettings) -> LuxSettings) -> Void, applyStyle: @escaping (Int) -> Void, openChannel: @escaping () -> Void) {
+    init(open: @escaping (LuxPage) -> Void, update: @escaping ((LuxSettings) -> LuxSettings) -> Void, applyStyle: @escaping (Int) -> Void, openChannel: @escaping () -> Void, editText: @escaping (String, String, String) -> Void) {
         self.open = open
         self.update = update
         self.applyStyle = applyStyle
         self.openChannel = openChannel
+        self.editText = editText
     }
 }
 
@@ -54,7 +76,11 @@ private enum LuxRowKind: Equatable {
     case menuAll(title: String)
     case menuPreview(hidden: [String])
     case styles(selected: Int)
+    case info(title: String, value: String)
+    case animatedTheme(title: String, value: Int32, checked: Bool)
     case channel(title: String, label: String)
+    case tab(id: String, title: String, visible: Bool)
+    case editable(title: String, value: String, placeholder: String, key: String)
 }
 
 private struct LuxRow: ItemListNodeEntry {
@@ -133,9 +159,37 @@ private struct LuxRow: ItemListNodeEntry {
             return LuxStylesItem(presentationData: presentationData, selected: selected, sectionId: self.section, action: { index in
                 arguments.applyStyle(index)
             })
+        case let .info(title, value):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: value, labelStyle: .detailText, sectionId: self.section, style: .blocks, action: {})
+        case let .animatedTheme(title, value, checked):
+            return ItemListCheckboxItem(presentationData: presentationData, systemStyle: .glass, title: title, style: .left, checked: checked, zeroSeparatorInsets: false, sectionId: self.section, action: {
+                arguments.update({ settings in
+                    var settings = settings
+                    settings.animatedTheme = value
+                    return settings
+                })
+            })
         case let .channel(title, label):
             return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: label, sectionId: self.section, style: .blocks, action: {
                 arguments.openChannel()
+            })
+        case let .tab(id, title, visible):
+            return ItemListSwitchItem(presentationData: presentationData, systemStyle: .glass, title: title, value: visible, sectionId: self.section, style: .blocks, updated: { value in
+                arguments.update({ settings in
+                    var settings = settings
+                    if value {
+                        settings.hiddenTabs.removeAll(where: { $0 == id })
+                    } else {
+                        if !settings.hiddenTabs.contains(id) {
+                            settings.hiddenTabs.append(id)
+                        }
+                    }
+                    return settings
+                })
+            })
+        case let .editable(title, value, placeholder, key):
+            return ItemListDisclosureItem(presentationData: presentationData, systemStyle: .glass, title: title, label: value.isEmpty ? placeholder : value, labelStyle: .detailText, sectionId: self.section, style: .blocks, action: {
+                arguments.editText(title, value, key)
             })
         }
     }
@@ -218,15 +272,26 @@ private func luxMainRows(_ settings: LuxSettings, strings: PresentationStrings) 
         ru: "Сохраняются только сообщения, которые это устройство уже получило."
     )
 
-    rows.header(en: "Appearance", ru: "Внешний вид")
-    let styleIndex = luxStyles.indices.contains(Int(settings.style)) ? Int(settings.style) : 0
-    rows.page(.styles, label: luxStyles[styleIndex].title(strings), en: "Style", ru: "Стиль")
-    rows.toggle(settings, \.snow, en: "Falling snow in the “Snowfall” style", ru: "Падающий снег в стиле «Снежок»")
-    rows.toggle(settings, \.folderTags, en: "Folder tags in the chat list", ru: "Теги папок в списке чатов")
-    rows.toggle(settings, \.hidePhone, en: "Hide my phone number", ru: "Скрыть мой номер телефона")
+    rows.header(en: “Tab bar”, ru: “Нижнее меню”)
+    let visibleCount = settings.tabOrder.count - settings.hiddenTabs.count
+    rows.page(.tabBar, label: luxString(strings, en: “\(visibleCount) tabs”, ru: “\(visibleCount) вкл.”), en: “Tabs”, ru: “Вкладки”)
     rows.note(
-        en: "The number is hidden only on this device. Who can see it in Telegram is set in Privacy.",
-        ru: "Номер скрывается только на экране этого устройства. Кому он виден в самом Telegram, выбирается в разделе «Конфиденциальность»."
+        en: “Show, hide or reorder tabs at the bottom of the screen.”,
+        ru: “Показать, скрыть или поменять местами вкладки внизу экрана.”
+    )
+
+    rows.header(en: “Appearance”, ru: “Внешний вид”)
+    let styleIndex = luxStyles.indices.contains(Int(settings.style)) ? Int(settings.style) : 0
+    rows.page(.styles, label: luxStyles[styleIndex].title(strings), en: “Style”, ru: “Стиль”)
+    let animThemeIndex = luxAnimatedThemes.first(where: { $0.id == settings.animatedTheme }) ?? luxAnimatedThemes[0]
+    rows.page(.animatedThemes, label: luxString(strings, en: animThemeIndex.en, ru: animThemeIndex.ru), en: “Animation theme”, ru: “Тема анимации”)
+    rows.toggle(settings, \.snow, en: “Falling snow in the “Snowfall” style”, ru: “Падающий снег в стиле «Снежок»”)
+    rows.toggle(settings, \.disableLiquidGlass, en: “Disable Liquid Glass”, ru: “Отключить Liquid Glass”)
+    rows.toggle(settings, \.folderTags, en: “Folder tags in the chat list”, ru: “Теги папок в списке чатов”)
+    rows.toggle(settings, \.hidePhone, en: “Hide my phone number”, ru: “Скрыть мой номер телефона”)
+    rows.note(
+        en: “Liquid Glass is the translucent effect of iOS 26. Turning it off switches to the classic flat look.”,
+        ru: “Liquid Glass — полупрозрачный эффект iOS 26. При отключении используется классический плоский вид.”
     )
 
     rows.header(en: "Video messages", ru: "Кружочки и квадраты")
@@ -246,6 +311,125 @@ private func luxMainRows(_ settings: LuxSettings, strings: PresentationStrings) 
     rows.note(
         en: "Photos and videos sent as files keep where, when and with what they were taken. LuxGram takes this out before sending, the picture itself stays the same.",
         ru: "В фото и видео, отправленных файлом, записано, где, когда и чем они сняты. LuxGram убирает это перед отправкой, сама картинка не меняется."
+    )
+
+    rows.header(en: "Privacy & Security", ru: "Приватность и безопасность")
+    rows.toggle(settings, \.bypassViewOnce, en: "Bypass view-once", ru: "Обход одноразовых сообщений")
+    rows.toggle(settings, \.localPremium, en: "Local Premium", ru: "Локальный Premium")
+    rows.toggle(settings, \.bypassFolderLimit, en: "Bypass folder limit", ru: "Обход лимита папок")
+    rows.toggle(settings, \.sendPhotosLossless, en: "Send photos lossless", ru: "Отправлять фото без сжатия")
+    rows.note(
+        en: "View-once messages stay on screen. Local Premium activates premium features locally. Lossless sends photos as documents.",
+        ru: "Одноразовые сообщения остаются на экране. Локальный Premium активирует премиум-функции. Без сжатия — фото отправляются документом."
+    )
+
+    rows.header(en: "Editing", ru: "Редактирование")
+    rows.toggle(settings, \.doubleTapEdit, en: "Double-tap to edit", ru: "Двойное нажатие для редактирования")
+    rows.note(
+        en: "Double-tap your own message to start editing it right away.",
+        ru: "Двойное нажатие на своё сообщение сразу открывает редактирование."
+    )
+
+    rows.header(en: "Device", ru: "Устройство")
+    rows.add(.editable(
+        title: luxString(strings, en: "Device model", ru: "Модель устройства"),
+        value: settings.spoofDevice,
+        placeholder: luxString(strings, en: "Default", ru: "По умолчанию"),
+        key: "spoofDevice"
+    ))
+    rows.add(.editable(
+        title: luxString(strings, en: "System version", ru: "Версия ОС"),
+        value: settings.spoofSystemVersion,
+        placeholder: luxString(strings, en: "Default", ru: "По умолчанию"),
+        key: "spoofSystemVersion"
+    ))
+    rows.note(
+        en: "Changes the device model and OS version that Telegram's servers see. Restart the app after changing.",
+        ru: "Меняет модель устройства и версию ОС, которые видят серверы Telegram. После изменения перезапустите приложение."
+    )
+
+    rows.header(en: "Location", ru: "Местоположение")
+    rows.toggle(settings, \.spoofLocationEnabled, en: "Spoof location", ru: "Подмена местоположения")
+    rows.add(.editable(
+        title: luxString(strings, en: "Latitude", ru: "Широта"),
+        value: settings.spoofLatitude == 0 ? "" : String(format: "%.6f", settings.spoofLatitude),
+        placeholder: "0.000000",
+        key: "spoofLatitude"
+    ))
+    rows.add(.editable(
+        title: luxString(strings, en: "Longitude", ru: "Долгота"),
+        value: settings.spoofLongitude == 0 ? "" : String(format: "%.6f", settings.spoofLongitude),
+        placeholder: "0.000000",
+        key: "spoofLongitude"
+    ))
+    rows.note(
+        en: "When enabled, all location features use the specified coordinates instead of the real ones.",
+        ru: "При включении все функции местоположения используют указанные координаты вместо реальных."
+    )
+
+    rows.header(en: "Voice", ru: "Голос")
+    rows.add(.editable(
+        title: luxString(strings, en: "Voice pitch", ru: "Высота голоса"),
+        value: settings.voicePitchShift == 1.0 ? "" : String(format: "%.1f", settings.voicePitchShift),
+        placeholder: "1.0",
+        key: "voicePitchShift"
+    ))
+    rows.note(
+        en: "Changes the pitch of voice messages before sending. 1.0 — normal, below 1.0 — lower, above — higher.",
+        ru: "Изменяет высоту голоса в голосовых сообщениях перед отправкой. 1.0 — обычная, ниже 1.0 — ниже, выше — выше."
+    )
+
+    rows.header(en: "Translation", ru: "Перевод")
+    rows.toggle(settings, \.translationEnabled, en: "Enable translation", ru: "Включить перевод")
+    rows.add(.editable(
+        title: luxString(strings, en: "Target language", ru: "Целевой язык"),
+        value: settings.translationLanguage,
+        placeholder: luxString(strings, en: "Auto", ru: "Авто"),
+        key: "translationLanguage"
+    ))
+    rows.note(
+        en: "Adds a translate button to the message menu.",
+        ru: "Добавляет кнопку перевода в меню сообщения."
+    )
+
+    rows.header(en: "Fonts", ru: "Шрифты")
+    rows.add(.editable(
+        title: luxString(strings, en: "Custom font", ru: "Кастомный шрифт"),
+        value: settings.customFontName,
+        placeholder: luxString(strings, en: "System font", ru: "Системный шрифт"),
+        key: "customFontName"
+    ))
+    rows.note(
+        en: "Enter a font family name installed on the device. Leave empty for the system font. Restart the app after changing.",
+        ru: "Введите название семейства шрифта, установленного на устройстве. Оставьте пустым для системного шрифта. Перезапустите приложение после изменения."
+    )
+
+    rows.header(en: "Network", ru: "Сеть")
+    rows.toggle(settings, \.dnsOverHttps, en: "DNS-over-HTTPS", ru: "DNS-over-HTTPS")
+    rows.add(.editable(
+        title: luxString(strings, en: "DNS server", ru: "DNS-сервер"),
+        value: settings.customDnsServer,
+        placeholder: "https://1.1.1.1/dns-query",
+        key: "customDnsServer"
+    ))
+    rows.note(
+        en: "Uses encrypted DNS requests. Default server is Cloudflare (1.1.1.1).",
+        ru: "Использует зашифрованные DNS-запросы. Сервер по умолчанию — Cloudflare (1.1.1.1)."
+    )
+
+    rows.header(en: "Media", ru: "Медиа")
+    rows.toggle(settings, \.pipEnabled, en: "Picture-in-Picture", ru: "Картинка в картинке")
+    rows.toggle(settings, \.roundFromGallery, en: "Round videos from gallery", ru: "Кружки из галереи")
+    rows.note(
+        en: "PiP lets you watch videos in a floating window. Round from gallery lets you pick a video and send it as a circle.",
+        ru: "PiP позволяет смотреть видео в плавающем окне. Кружки из галереи позволяют выбрать видео и отправить его кружком."
+    )
+
+    rows.header(en: "Account", ru: "Аккаунт")
+    rows.add(.info(title: luxString(strings, en: "Last login", ru: "Последний вход"), value: settings.lastLoginFormatted))
+    rows.note(
+        en: "The exact time of the last app launch on this device, down to the millisecond.",
+        ru: "Точное время последнего запуска приложения на этом устройстве, до миллисекунды."
     )
 
     if !luxChannelLink.isEmpty {
@@ -303,6 +487,32 @@ private func luxPageRows(_ page: LuxPage, settings: LuxSettings, strings: Presen
             en: "For circles LuxGram uses not more than 1.4 Mbps, so that a minute fits into 12 MB.",
             ru: "Для кружков LuxGram берёт не больше 1,4 Мбит/с, чтобы минута записи уместилась в 12 МБ."
         )
+    case .animatedThemes:
+        rows.header(en: "Animation theme", ru: "Тема анимации")
+        for theme in luxAnimatedThemes {
+            rows.add(.animatedTheme(title: luxString(strings, en: theme.en, ru: theme.ru), value: theme.id, checked: settings.animatedTheme == theme.id))
+        }
+        rows.note(
+            en: "An animation theme adds moving effects to the chat background and transitions between screens.",
+            ru: "Тема анимации добавляет движущиеся эффекты на фон чатов и переходы между экранами."
+        )
+    case .tabBar:
+        let tabNames: [String: (en: String, ru: String)] = [
+            "contacts": (en: "Contacts", ru: "Контакты"),
+            "calls": (en: "Calls", ru: "Звонки"),
+            "chats": (en: "Chats", ru: "Чаты"),
+            "settings": (en: "Settings", ru: "Настройки"),
+        ]
+        rows.header(en: "Tabs", ru: "Вкладки")
+        for tabId in settings.tabOrder {
+            let names = tabNames[tabId] ?? (en: tabId, ru: tabId)
+            let visible = !settings.hiddenTabs.contains(tabId)
+            rows.add(.tab(id: tabId, title: luxString(strings, en: names.en, ru: names.ru), visible: visible))
+        }
+        rows.note(
+            en: "Toggle tabs on and off. The order follows the list above. Chats cannot be fully hidden — it stays as a fallback.",
+            ru: "Включайте и выключайте вкладки. Порядок следует за списком выше. Чаты нельзя полностью скрыть — они остаются как запасной вариант."
+        )
     }
     return rows.rows
 }
@@ -321,6 +531,10 @@ private func luxPageTitle(_ page: LuxPage, strings: PresentationStrings) -> Stri
         return luxString(strings, en: "Resolution", ru: "Разрешение")
     case .roundBitrate:
         return luxString(strings, en: "Bitrate", ru: "Битрейт")
+    case .animatedThemes:
+        return luxString(strings, en: "Animation theme", ru: "Тема анимации")
+    case .tabBar:
+        return luxString(strings, en: "Tab bar", ru: "Нижнее меню")
     }
 }
 
@@ -332,6 +546,7 @@ public func luxSettingsController(context: AccountContext) -> ViewController {
 private func luxPageController(context: AccountContext, page: LuxPage) -> ViewController {
     var pushControllerImpl: ((ViewController) -> Void)?
     var openChannelImpl: (() -> Void)?
+    var presentImpl: ((ViewController) -> Void)?
 
     let arguments = LuxArguments(open: { page in
         pushControllerImpl?(luxPageController(context: context, page: page))
@@ -341,6 +556,28 @@ private func luxPageController(context: AccountContext, page: LuxPage) -> ViewCo
         luxApplyStyle(context: context, index: index)
     }, openChannel: {
         openChannelImpl?()
+    }, editText: { title, currentValue, key in
+        let controller = promptController(context: context, text: title, value: currentValue, placeholder: "", apply: { value in
+            guard let value = value else { return }
+            LuxSettingsStore.shared.update { s in
+                var s = s
+                switch key {
+                case "spoofDevice": s.spoofDevice = value
+                case "spoofSystemVersion": s.spoofSystemVersion = value
+                case "spoofLatitude": s.spoofLatitude = Double(value) ?? 0
+                case "spoofLongitude": s.spoofLongitude = Double(value) ?? 0
+                case "voicePitchShift": s.voicePitchShift = max(0.5, min(2.0, Float(value) ?? 1.0))
+                case "translationLanguage": s.translationLanguage = value
+                case "customFontName":
+                    s.customFontName = value
+                    Font.customFontName = value
+                case "customDnsServer": s.customDnsServer = value
+                default: break
+                }
+                return s
+            }
+        })
+        presentImpl?(controller)
     })
 
     let signal = combineLatest(queue: .mainQueue(),
@@ -362,6 +599,9 @@ private func luxPageController(context: AccountContext, page: LuxPage) -> ViewCo
     }
     openChannelImpl = { [weak controller] in
         context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: luxChannelLink, forceExternal: false, presentationData: context.sharedContext.currentPresentationData.with { $0 }, navigationController: controller?.navigationController as? NavigationController, dismissInput: {})
+    }
+    presentImpl = { [weak controller] c in
+        controller?.present(c, in: .window(.root))
     }
     return controller
 }

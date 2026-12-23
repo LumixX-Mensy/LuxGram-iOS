@@ -42,6 +42,8 @@ import RaiseToListen
 import UrlHandling
 import AvatarNode
 import AppBundle
+import OpusBinding
+import AVFoundation
 import LocalizedPeerData
 import PhoneNumberFormat
 import SettingsUI
@@ -374,53 +376,65 @@ extension ChatControllerImpl {
                             strongSelf.audioRecorder.set(.single(nil))
                             strongSelf.recorderDataDisposable.set(nil)
                         } else {
-                            let randomId = Int64.random(in: Int64.min ... Int64.max)
-                            
-                            let resource = LocalFileMediaResource(fileId: randomId)
-                            strongSelf.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: data.compressedData)
-                            
-                            let waveformBuffer: Data? = data.waveform
-                            
-                            let correlationId = Int64.random(in: 0 ..< Int64.max)
-                            var usedCorrelationId = false
-                            
-                            var shouldAnimateMessageTransition = strongSelf.chatDisplayNode.shouldAnimateMessageTransition
-                            if strongSelf.chatLocation.threadId == nil, let channel = strongSelf.presentationInterfaceState.renderedPeer?.peer as? TelegramChannel, channel.isMonoForum, let linkedMonoforumId = channel.linkedMonoforumId, let mainChannel = strongSelf.presentationInterfaceState.renderedPeer?.peers[linkedMonoforumId] as? TelegramChannel, mainChannel.hasPermission(.manageDirect) {
-                                shouldAnimateMessageTransition = false
-                            }
-                            
-                            if shouldAnimateMessageTransition, let textInputPanelNode = strongSelf.chatDisplayNode.textInputPanelNode, let micButton = textInputPanelNode.micButton {
-                                usedCorrelationId = true
-                                strongSelf.chatDisplayNode.messageTransitionNode.add(correlationId: correlationId, source: .audioMicInput(ChatMessageTransitionNodeImpl.Source.AudioMicInput(micButton: micButton)), initiated: {
-                                    guard let strongSelf = self else {
-                                        return
-                                    }
-                                    strongSelf.audioRecorder.set(.single(nil))
-                                })
-                            } else {
-                                strongSelf.audioRecorder.set(.single(nil))
-                            }
-                            
-                            strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
-                                if let strongSelf = self {
-                                    strongSelf.chatDisplayNode.collapseInput()
-                                    
-                                    strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
-                                        $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
-                                    })
+                            let pitchShift = LuxSettings.current.voicePitchShift
+                            let sendBlock: (Data) -> Void = { [weak self] audioData in
+                                guard let strongSelf = self else { return }
+                                let randomId = Int64.random(in: Int64.min ... Int64.max)
+
+                                let resource = LocalFileMediaResource(fileId: randomId)
+                                strongSelf.context.engine.resources.storeResourceData(id: EngineMediaResource.Id(resource.id), data: audioData)
+
+                                let waveformBuffer: Data? = data.waveform
+
+                                let correlationId = Int64.random(in: 0 ..< Int64.max)
+                                var usedCorrelationId = false
+
+                                var shouldAnimateMessageTransition = strongSelf.chatDisplayNode.shouldAnimateMessageTransition
+                                if strongSelf.chatLocation.threadId == nil, let channel = strongSelf.presentationInterfaceState.renderedPeer?.peer as? TelegramChannel, channel.isMonoForum, let linkedMonoforumId = channel.linkedMonoforumId, let mainChannel = strongSelf.presentationInterfaceState.renderedPeer?.peers[linkedMonoforumId] as? TelegramChannel, mainChannel.hasPermission(.manageDirect) {
+                                    shouldAnimateMessageTransition = false
                                 }
-                            }, usedCorrelationId ? correlationId : nil)
-                            
-                            var attributes: [EngineMessage.Attribute] = []
-                            if viewOnce {
-                                attributes.append(AutoremoveTimeoutMessageAttribute(timeout: viewOnceTimeout, countdownBeginTime: nil))
+
+                                if shouldAnimateMessageTransition, let textInputPanelNode = strongSelf.chatDisplayNode.textInputPanelNode, let micButton = textInputPanelNode.micButton {
+                                    usedCorrelationId = true
+                                    strongSelf.chatDisplayNode.messageTransitionNode.add(correlationId: correlationId, source: .audioMicInput(ChatMessageTransitionNodeImpl.Source.AudioMicInput(micButton: micButton)), initiated: {
+                                        guard let strongSelf = self else {
+                                            return
+                                        }
+                                        strongSelf.audioRecorder.set(.single(nil))
+                                    })
+                                } else {
+                                    strongSelf.audioRecorder.set(.single(nil))
+                                }
+
+                                strongSelf.chatDisplayNode.setupSendActionOnViewUpdate({
+                                    if let strongSelf = self {
+                                        strongSelf.chatDisplayNode.collapseInput()
+
+                                        strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: false, {
+                                            $0.updatedInterfaceState { $0.withUpdatedReplyMessageSubject(nil).withUpdatedSendMessageEffect(nil).withUpdatedPostSuggestionState(nil) }
+                                        })
+                                    }
+                                }, usedCorrelationId ? correlationId : nil)
+
+                                var attributes: [EngineMessage.Attribute] = []
+                                if viewOnce {
+                                    attributes.append(AutoremoveTimeoutMessageAttribute(timeout: viewOnceTimeout, countdownBeginTime: nil))
+                                }
+
+                                strongSelf.sendMessages([.message(text: "", attributes: attributes, inlineStickers: [:], mediaReference: .standalone(media: TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: randomId), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: "audio/ogg", size: Int64(audioData.count), attributes: [.Audio(isVoice: true, duration: Int(data.duration), title: nil, performer: nil, waveform: waveformBuffer)], alternativeRepresentations: [])), threadId: strongSelf.chatLocation.threadId, replyToMessageId: strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: correlationId, bubbleUpEmojiOrStickersets: [])])
+
+                                strongSelf.recorderFeedback?.tap()
+                                strongSelf.recorderFeedback = nil
+                                strongSelf.recorderDataDisposable.set(nil)
                             }
-                            
-                            strongSelf.sendMessages([.message(text: "", attributes: attributes, inlineStickers: [:], mediaReference: .standalone(media: TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: randomId), partialReference: nil, resource: resource, previewRepresentations: [], videoThumbnails: [], immediateThumbnailData: nil, mimeType: "audio/ogg", size: Int64(data.compressedData.count), attributes: [.Audio(isVoice: true, duration: Int(data.duration), title: nil, performer: nil, waveform: waveformBuffer)], alternativeRepresentations: [])), threadId: strongSelf.chatLocation.threadId, replyToMessageId: strongSelf.presentationInterfaceState.interfaceState.replyMessageSubject?.subjectModel, replyToStoryId: nil, localGroupingKey: nil, correlationId: correlationId, bubbleUpEmojiOrStickersets: [])])
-                            
-                            strongSelf.recorderFeedback?.tap()
-                            strongSelf.recorderFeedback = nil
-                            strongSelf.recorderDataDisposable.set(nil)
+
+                            if pitchShift != 1.0 {
+                                luxApplyVoicePitch(oggData: data.compressedData, pitchShift: pitchShift) { result in
+                                    sendBlock(result ?? data.compressedData)
+                                }
+                            } else {
+                                sendBlock(data.compressedData)
+                            }
                         }
                     }
                 }))
@@ -791,5 +805,152 @@ extension ChatControllerImpl {
             }
             videoRecorderValue.sendVideoRecording(silentPosting: silentPosting, scheduleTime: scheduleTime, repeatPeriod: repeatPeriod, messageEffect: messageEffect)
         }
+    }
+}
+
+private func luxApplyVoicePitch(oggData: Data, pitchShift: Float, completion: @escaping (Data?) -> Void) {
+    guard pitchShift != 1.0 else {
+        completion(oggData)
+        return
+    }
+
+    DispatchQueue.global(qos: .userInitiated).async {
+        let tempDir = NSTemporaryDirectory()
+        let inputPath = tempDir + "/luxpitch_in_\(arc4random()).ogg"
+
+        defer {
+            try? FileManager.default.removeItem(atPath: inputPath)
+        }
+
+        try? oggData.write(to: URL(fileURLWithPath: inputPath))
+
+        guard let reader = OggOpusReader(path: inputPath) else {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+
+        let sampleRate: Double = 48000
+        let bufferSize = 5760 * 2
+        let pcmBuffer = UnsafeMutablePointer<Int16>.allocate(capacity: bufferSize)
+        defer { pcmBuffer.deallocate() }
+
+        var allSamples = Data()
+        while true {
+            let read = reader.read(pcmBuffer, bufSize: Int32(bufferSize * 2))
+            if read <= 0 { break }
+            allSamples.append(UnsafeBufferPointer(start: pcmBuffer, count: Int(read) / 2))
+        }
+
+        guard !allSamples.isEmpty else {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+
+        let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: sampleRate, channels: 1, interleaved: true)!
+        let sampleCount = allSamples.count / 2
+        guard let inputBuffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(sampleCount)) else {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+        inputBuffer.frameLength = AVAudioFrameCount(sampleCount)
+        allSamples.withUnsafeBytes { raw in
+            memcpy(inputBuffer.int16ChannelData![0], raw.baseAddress!, allSamples.count)
+        }
+
+        let floatFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: sampleRate, channels: 1, interleaved: true)!
+        guard let converter = AVAudioConverter(from: format, to: floatFormat),
+              let floatBuffer = AVAudioPCMBuffer(pcmFormat: floatFormat, frameCapacity: AVAudioFrameCount(sampleCount)) else {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+
+        var conversionError: NSError?
+        converter.convert(to: floatBuffer, error: &conversionError) { _, outStatus in
+            outStatus.pointee = .haveData
+            return inputBuffer
+        }
+
+        guard conversionError == nil else {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+
+        let engine = AVAudioEngine()
+        let player = AVAudioPlayerNode()
+        let pitchUnit = AVAudioUnitTimePitch()
+        pitchUnit.pitch = (pitchShift - 1.0) * 1200.0
+        pitchUnit.rate = 1.0
+
+        engine.attach(player)
+        engine.attach(pitchUnit)
+        engine.connect(player, to: pitchUnit, format: floatFormat)
+        engine.connect(pitchUnit, to: engine.mainMixerNode, format: floatFormat)
+
+        let outputCapacity = AVAudioFrameCount(Double(sampleCount) * 1.5)
+        guard let outputBuffer = AVAudioPCMBuffer(pcmFormat: floatFormat, frameCapacity: outputCapacity) else {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+
+        var outputData = Data()
+        let semaphore = DispatchSemaphore(value: 0)
+
+        engine.mainMixerNode.installTap(onBus: 0, bufferSize: 4096, format: floatFormat) { tapBuffer, _ in
+            let count = Int(tapBuffer.frameLength)
+            guard let floats = tapBuffer.floatChannelData?[0] else { return }
+            for i in 0..<count {
+                var sample = Int16(max(-1.0, min(1.0, floats[i])) * Float(Int16.max))
+                withUnsafeBytes(of: &sample) { outputData.append(contentsOf: $0) }
+            }
+        }
+
+        do {
+            try engine.start()
+        } catch {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+
+        player.scheduleBuffer(floatBuffer) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) {
+                engine.mainMixerNode.removeTap(onBus: 0)
+                engine.stop()
+                semaphore.signal()
+            }
+        }
+        player.play()
+        semaphore.wait()
+
+        guard !outputData.isEmpty else {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+
+        let dataItem = TGDataItem(data: Data())
+        let writer = TGOggOpusWriter()
+        guard writer.begin(with: dataItem) else {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+
+        let frameSize = 960 * 2
+        let frameSizeBytes = frameSize * MemoryLayout<Int16>.size
+        var offset = 0
+        while offset + frameSizeBytes <= outputData.count {
+            outputData.withUnsafeBytes { raw in
+                let ptr = raw.baseAddress!.advanced(by: offset).assumingMemoryBound(to: UInt8.self)
+                let _ = writer.writeFrame(UnsafeMutablePointer(mutating: ptr), frameByteCount: UInt(frameSizeBytes))
+            }
+            offset += frameSizeBytes
+        }
+        let _ = writer.writeFrame(nil, frameByteCount: 0)
+
+        let resultData = dataItem.data()
+        guard !resultData.isEmpty else {
+            DispatchQueue.main.async { completion(oggData) }
+            return
+        }
+
+        DispatchQueue.main.async { completion(resultData) }
     }
 }

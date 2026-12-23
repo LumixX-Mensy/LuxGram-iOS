@@ -131,7 +131,7 @@ func managedSynchronizeConsumeMessageContentOperations(postbox: Postbox, network
 
 private func synchronizeConsumeMessageContents(transaction: Transaction, network: Network, stateManager: AccountStateManager, peerId: PeerId, operation: SynchronizeConsumeMessageContentsOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
     // LuxGram's ghost mode: the sender does not learn that a voice or video message was played.
-    if LuxSettings.current.hideRead {
+    if LuxSettings.current.ghostFlags(for: peerId.id._internalGetInt64Value()).hideRead {
         return .complete()
     }
     if peerId.namespace == Namespaces.Peer.CloudUser || peerId.namespace == Namespaces.Peer.CloudGroup {

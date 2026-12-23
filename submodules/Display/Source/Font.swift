@@ -2,6 +2,24 @@ import Foundation
 import UIKit
 
 public struct Font {
+    public static var customFontName: String = ""
+
+    private static func customFont(size: CGFloat, weight: UIFont.Weight) -> UIFont? {
+        let name = customFontName
+        guard !name.isEmpty else { return nil }
+        if weight == .bold || weight == .semibold || weight == .heavy {
+            if let f = UIFont(name: name + "-Bold", size: size) { return f }
+            if let f = UIFont(name: name + "-Semibold", size: size) { return f }
+        }
+        if weight == .medium {
+            if let f = UIFont(name: name + "-Medium", size: size) { return f }
+        }
+        if weight == .light || weight == .thin {
+            if let f = UIFont(name: name + "-Light", size: size) { return f }
+        }
+        return UIFont(name: name, size: size)
+    }
+
     public enum Design {
         case regular
         case serif
@@ -289,31 +307,32 @@ public struct Font {
     }
     
     public static func regular(_ size: CGFloat) -> UIFont {
-        return UIFont.systemFont(ofSize: size)
+        return customFont(size: size, weight: .regular) ?? UIFont.systemFont(ofSize: size)
     }
-    
+
     public static func medium(_ size: CGFloat) -> UIFont {
-        return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.medium)
+        return customFont(size: size, weight: .medium) ?? UIFont.systemFont(ofSize: size, weight: UIFont.Weight.medium)
     }
-    
+
     public static func semibold(_ size: CGFloat) -> UIFont {
-        return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.semibold)
+        return customFont(size: size, weight: .semibold) ?? UIFont.systemFont(ofSize: size, weight: UIFont.Weight.semibold)
     }
-    
+
     public static func bold(_ size: CGFloat) -> UIFont {
+        if let f = customFont(size: size, weight: .bold) { return f }
         if #available(iOS 8.2, *) {
             return UIFont.boldSystemFont(ofSize: size)
         } else {
             return CTFontCreateWithName("HelveticaNeue-Bold" as CFString, size, nil)
         }
     }
-    
+
     public static func heavy(_ size: CGFloat) -> UIFont {
-        return self.with(size: size, design: .regular, weight: .heavy, traits: [])
+        return customFont(size: size, weight: .heavy) ?? self.with(size: size, design: .regular, weight: .heavy, traits: [])
     }
-    
+
     public static func light(_ size: CGFloat) -> UIFont {
-        return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.light)
+        return customFont(size: size, weight: .light) ?? UIFont.systemFont(ofSize: size, weight: UIFont.Weight.light)
     }
     
     public static func semiboldItalic(_ size: CGFloat) -> UIFont {
