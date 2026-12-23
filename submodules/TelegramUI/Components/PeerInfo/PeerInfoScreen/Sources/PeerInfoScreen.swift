@@ -7381,7 +7381,7 @@ public final class PeerInfoScreenImpl: ViewController, PeerInfoScreen, KeyShortc
     }
     
     override public func tabBarItemHasDoubleTapAction() -> Bool {
-        return false
+        return self.isSettings // LuxGram: two quick taps go to the next account
     }
     
     override public func tabBarItemPerformDoubleTapAction() {

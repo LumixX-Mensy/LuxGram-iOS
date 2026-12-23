@@ -2221,8 +2221,17 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             allowFullWidth = true
         }
         
-        if LuxSettings.current.noShare && !isAd && !(mayHaveSeparateCommentsButton && hasCommentButton(item: item)) {
-            needsShareButton = false
+        if LuxSettings.current.noShare && !isAd && needsShareButton {
+            // A video message of a channel has the button of its comments there, that one stays.
+            let isInstantVideo = item.message.media.contains(where: { media in
+                if let file = media as? TelegramMediaFile {
+                    return file.isInstantVideo
+                }
+                return false
+            })
+            if !(isInstantVideo && hasCommentButton(item: item)) {
+                needsShareButton = false
+            }
         }
 
         // Without bubbles there is no share button beside incoming messages: sharing stays in the context menu. An ad

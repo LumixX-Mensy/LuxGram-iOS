@@ -371,7 +371,7 @@ public final class SettingsScreen: ViewControllerComponentContainer, PeerInfoScr
     // MARK: - The tab (today's)
 
     override public func tabBarItemHasDoubleTapAction() -> Bool {
-        return false
+        return true // LuxGram: two quick taps go to the next account
     }
 
     override public func tabBarItemPerformDoubleTapAction() {

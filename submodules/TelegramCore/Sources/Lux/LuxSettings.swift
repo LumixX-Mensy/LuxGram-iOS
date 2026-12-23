@@ -26,6 +26,8 @@ public struct LuxSettings: Codable, Equatable {
     // Appearance.
     public var style: Int32 = 0
     public var snow: Bool = true
+    /// Another account comes with a blast of dynamite.
+    public var blast: Bool = true
     public var hidePhone: Bool = false
     public var folderTags: Bool = false
 
@@ -135,6 +137,7 @@ public struct LuxSettings: Codable, Equatable {
         self.hiddenMenuItems = try values.decodeIfPresent([String].self, forKey: .hiddenMenuItems) ?? base.hiddenMenuItems
         self.style = try values.decodeIfPresent(Int32.self, forKey: .style) ?? base.style
         self.snow = try values.decodeIfPresent(Bool.self, forKey: .snow) ?? base.snow
+        self.blast = try values.decodeIfPresent(Bool.self, forKey: .blast) ?? base.blast
         self.hidePhone = try values.decodeIfPresent(Bool.self, forKey: .hidePhone) ?? base.hidePhone
         self.folderTags = try values.decodeIfPresent(Bool.self, forKey: .folderTags) ?? base.folderTags
         self.roundSquare = try values.decodeIfPresent(Bool.self, forKey: .roundSquare) ?? base.roundSquare

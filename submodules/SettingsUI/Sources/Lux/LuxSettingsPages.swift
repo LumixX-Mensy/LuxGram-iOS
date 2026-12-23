@@ -401,6 +401,9 @@ private func luxFillLook(_ rows: inout LuxRows, _ settings: LuxSettings) {
     rows.page(.styles, label: luxStyleTitle(settings, strings: rows.strings), "Change style", "Изменить стиль",
         infoEn: "Ten ready looks in one tap",
         infoRu: "Десять готовых оформлений")
+    rows.toggle(settings, \.blast, "Dynamite between accounts", "Динамит при смене аккаунта",
+        infoEn: "A small round stick of dynamite flies out from below and goes off right in the middle: the old profile goes up in a beautiful blast, and the new one is behind it. Two quick taps on the “Settings” tab go to the next account.",
+        infoRu: "Снизу вылетает маленькая круглая шашка динамита и взрывается прямо посередине: старый профиль красиво сгорает, а за ним уже новый. Два быстрых нажатия на вкладку «Настройки» переключают на следующий аккаунт.")
     rows.toggle(settings, \.snow, "Falling snow in the “Snowfall” style", "Падающий снег в стиле «Снежок»",
         infoEn: "Snow falls over all pages of the app. Uses a little more battery.",
         infoRu: "Снег идёт поверх всех страниц приложения. Тратит чуть больше батареи.")

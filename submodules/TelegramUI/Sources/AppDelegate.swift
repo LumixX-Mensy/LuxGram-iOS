@@ -1502,7 +1502,14 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     print("Launch to ready took \((CFAbsoluteTimeGetCurrent() - launchStartTime) * 1000.0) ms")
 
                     self.mainWindow.debugAction = nil
+                    // LuxGram: another account comes with a blast
+                    let luxBlast = firstTime ? nil : LuxBlast.cover(self.mainWindow.hostView.containerView)
                     self.mainWindow.viewController = context.rootController
+                    if let luxBlast {
+                        DispatchQueue.main.async {
+                            luxBlast.start()
+                        }
+                    }
                     
                     #if DEBUG
                     if firstTime {
