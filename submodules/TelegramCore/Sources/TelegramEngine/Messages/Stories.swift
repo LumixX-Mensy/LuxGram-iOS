@@ -2123,7 +2123,7 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
             }
             #endif
             
-            if LuxSettings.current.hideStories {
+            if LuxSettings.current.hidesStories(of: peerId) {
                 return .complete()
             }
             

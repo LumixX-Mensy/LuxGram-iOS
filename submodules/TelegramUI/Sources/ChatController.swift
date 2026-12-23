@@ -475,6 +475,9 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         }
     }
     var canReadHistoryDisposable: Disposable?
+    /// LuxGram: over a chat with a password, see `LuxChatCover.swift`.
+    var luxCover: LuxChatCoverView?
+    var luxLockDisposable: Disposable?
     var computedCanReadHistoryPromise = ValuePromise<Bool>(false, ignoreRepeated: true)
     // Screen-capture reporting must not follow canReadHistoryValue: that is also cleared while
     // sheets and context menus (attachment menu, message menus) are shown over a still-visible
@@ -2018,6 +2021,12 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                         strongSelf.controllerInteraction?.copyText(text)
                     }
                     return
+                case 4:
+                    // Somebody else's message cannot be edited, there the reaction stays.
+                    if !message.flags.contains(.Incoming) {
+                        strongSelf.controllerInteraction?.setupEditMessage(message.id, { _ in })
+                        return
+                    }
                 default:
                     break
                 }
@@ -6911,9 +6920,11 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             context.sharedContext.applicationBindings.applicationInForeground,
             self.canReadHistory.get(),
             self.hasBrowserOrAppInFront.get(),
-            context.sharedContext.applicationBindings.chatReadsHeld
-        ) |> map { inForeground, globallyEnabled, hasBrowserOrWebAppInFront, chatReadsHeld in
-            return inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld
+            context.sharedContext.applicationBindings.chatReadsHeld,
+            // LuxGram: nothing is read in a chat that is closed with a password.
+            chatLocation.peerId.flatMap { LuxChatLocks.shared.lockedSignal($0) } ?? .single(false)
+        ) |> map { inForeground, globallyEnabled, hasBrowserOrWebAppInFront, chatReadsHeld, isLocked in
+            return inForeground && globallyEnabled && !hasBrowserOrWebAppInFront && !chatReadsHeld && !isLocked
         } |> deliverOnMainQueue).startStrict(next: { [weak self] value in
             if let strongSelf = self, strongSelf.canReadHistoryValue != value {
                 strongSelf.canReadHistoryValue = value
@@ -6985,6 +6996,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
     }
 
     deinit {
+        self.luxLockDisposable?.dispose()
         self.isOnScreenPromise.set(false)
         let _ = ChatControllerCount.modify { value in
             return value - 1
@@ -7604,6 +7616,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
             }
             self.updateStatusBarPresentation()
         }
+        self.luxWatchLock()
     }
     
     override public func viewWillAppear(_ animated: Bool) {
@@ -7789,6 +7802,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
         self.context.account.viewTracker.updateMessageCounterContextShown(context: self.messageCounterContext, isShown: true)
         
         self.didAppear = true
+        self.luxAskPassword()
         
         if self.companionEventsDisposable == nil {
             self.startCompanionEvents()

@@ -24,6 +24,9 @@ enum LuxPage: Equatable {
     case voice
     case round
     case roundBitrate
+    case motion
+    case font
+    case traces
     case other
 }
 
@@ -41,7 +44,9 @@ enum LuxAction: Equatable {
     case channel
     case checkUpdate
     case share
+    case shareSealed
     case restore
+    case place
     case reset
 }
 
@@ -51,6 +56,7 @@ enum LuxChoice: Equatable {
     case mark(String)
     case shape(square: Bool)
     case side(Int32)
+    case font(String)
 
     func apply(_ settings: LuxSettings) -> LuxSettings {
         var settings = settings
@@ -70,6 +76,8 @@ enum LuxChoice: Equatable {
             if value > Int32(LuxSettings.circleSide) {
                 settings.roundSquare = true
             }
+        case let .font(value):
+            settings.font = value
         }
         return settings
     }
@@ -110,6 +118,7 @@ enum LuxRowKind: Equatable {
     case choice(title: String, text: String?, checked: Bool, choice: LuxChoice)
     case slider(LuxSlider, key: WritableKeyPath<LuxSettings, Int32>)
     case words(text: String, placeholder: String)
+    case input(title: String, placeholder: String, text: String, key: WritableKeyPath<LuxSettings, String>)
     case menuItem(LuxMenuItem, visible: Bool)
     case menuPreview(hidden: [String])
     case styles(selected: Int)
@@ -181,6 +190,10 @@ struct LuxRow: ItemListNodeEntry {
             return ItemListMultilineInputItem(presentationData: presentationData, systemStyle: .glass, text: text, placeholder: placeholder, maxLength: nil, sectionId: self.section, style: .blocks, capitalization: false, autocorrection: false, minimalHeight: 160.0, textUpdated: { value in
                 arguments.run(.words(value))
             })
+        case let .input(title, placeholder, text, key):
+            return ItemListSingleLineInputItem(presentationData: presentationData, systemStyle: .glass, title: NSAttributedString(string: title, textColor: presentationData.theme.list.itemPrimaryTextColor), text: text, placeholder: placeholder, type: .regular(capitalization: false, autocorrection: false), spacing: 12.0, clearType: .always, maxLength: 120, sectionId: self.section, textUpdated: { value in
+                arguments.set(key, value)
+            }, action: {})
         case let .menuItem(item, visible):
             let theme = presentationData.theme
             let color = item.isDestructive ? theme.list.itemDestructiveColor : theme.list.itemPrimaryTextColor

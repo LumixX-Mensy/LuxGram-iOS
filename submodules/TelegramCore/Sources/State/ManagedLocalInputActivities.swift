@@ -143,7 +143,7 @@ private func actionFromActivity(_ activity: PeerInputActivity?) -> Api.SendMessa
 
 private func requestActivity(postbox: Postbox, network: Network, accountPeerId: PeerId, peerId: PeerId, threadId: Int64?, activity: PeerInputActivity?) -> Signal<Void, NoError> {
     // LuxGram's ghost mode: nobody sees the typing. Speaking in a voice chat is heard anyway.
-    if LuxSettings.current.hideTyping {
+    if LuxSettings.current.hidesTyping(in: peerId) {
         switch activity {
         case .speakingInGroupCall?:
             break

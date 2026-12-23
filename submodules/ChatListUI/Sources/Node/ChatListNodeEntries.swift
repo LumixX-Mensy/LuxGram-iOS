@@ -736,8 +736,15 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
             updatedCombinedReadState = nil
         }
 
+        // LuxGram: of a chat with a password only the name and the time are seen.
+        let luxIsCovered = peerId.flatMap({ LuxChatLocks.shared.hasPassword($0) }) ?? false
+        if luxIsCovered {
+            let text = luxCoveredText(state.presentationData.strings)
+            updatedMessages = updatedMessages.map({ LuxChatLocks.covered($0, text: text) })
+        }
+
         var draftState: ChatListItemContent.DraftState?
-        if let draft = entry.draft {
+        if let draft = entry.draft, !luxIsCovered {
             draftState = ChatListItemContent.DraftState(draft: draft)
         }
                 
@@ -780,7 +787,7 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
             readState: updatedCombinedReadState,
             isRemovedFromTotalUnreadCount: entry.isMuted,
             draftState: draftState,
-            mediaDraftContentType: entry.mediaDraftContentType,
+            mediaDraftContentType: luxIsCovered ? nil : entry.mediaDraftContentType,
             peer: entry.renderedPeer,
             threadInfo: threadInfo,
             presence: entry.presence,
@@ -795,8 +802,8 @@ public func chatListNodeEntriesForView(view: EngineChatList, state: ChatListNode
             hasFailedMessages: entry.hasFailed,
             isContact: entry.isContact,
             autoremoveTimeout: entry.autoremoveTimeout,
-            forumTopicData: entry.forumTopicData,
-            topForumTopicItems: entry.topForumTopicItems,
+            forumTopicData: luxIsCovered ? nil : entry.forumTopicData,
+            topForumTopicItems: luxIsCovered ? [] : entry.topForumTopicItems,
             revealed: threadId == 1 && (state.hiddenItemShouldBeTemporaryRevealed || state.editing),
             storyState: entry.renderedPeer.peerId == accountPeerId ? nil : entry.storyStats.flatMap { stats -> ChatListNodeState.StoryState in
                 return ChatListNodeState.StoryState(

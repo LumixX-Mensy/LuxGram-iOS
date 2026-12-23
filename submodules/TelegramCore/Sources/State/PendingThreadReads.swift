@@ -114,7 +114,7 @@ private func pushThreadRead(postbox: Postbox, network: Network, item: PendingThr
             }
         }
         // LuxGram's ghost mode: the thread is read here, the server is not told.
-        let pushedRead: Signal<Void, NoError> = LuxSettings.current.hideRead ? .single(Void()) : sent
+        let pushedRead: Signal<Void, NoError> = LuxSettings.current.hidesRead(in: peerId) ? .single(Void()) : sent
         return pushedRead
         |> mapToSignal { _ -> Signal<Never, NoError> in
             return postbox.transaction { transaction -> Void in

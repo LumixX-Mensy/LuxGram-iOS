@@ -10,6 +10,9 @@ import PresentationDataUtils
 import AccountContext
 import ChatListUI
 import LegacyMediaPickerUI
+import PromptUI
+import LocationUI
+import CoreLocation
 
 /// Telegram's own switch of HD photos: what was chosen for the last photo is taken for the next one.
 private let luxHighQualityKey = "TG_photoHighQuality_v0"
@@ -105,8 +108,39 @@ private func luxPageController(context: AccountContext, page: LuxPage) -> ViewCo
             openLinkImpl?(luxChannelLink)
         case .checkUpdate:
             openLinkImpl?(luxUpdatesLink)
+        case .place:
+            let settings = LuxSettingsStore.shared.current
+            var initial: CLLocationCoordinate2D?
+            if settings.otherLatitude != 0.0 || settings.otherLongitude != 0.0 {
+                initial = CLLocationCoordinate2D(latitude: settings.otherLatitude, longitude: settings.otherLongitude)
+            }
+            pushImpl?(LocationPickerController(context: context, mode: .pick, initialLocation: initial, completion: { location, _, _, _, _ in
+                update({ settings in
+                    var settings = settings
+                    settings.otherLatitude = location.latitude
+                    settings.otherLongitude = location.longitude
+                    return settings
+                })
+            }))
         case .share:
-            luxShareSettings(context: context)
+            luxShareSettings(context: context, data: LuxSettingsStore.shared.exportedData(), name: "LuxGram-settings.json")
+        case .shareSealed:
+            luxPresentNewPassword(
+                context: context,
+                title: luxString(strings, en: "Password for the copy", ru: "Пароль для копии"),
+                text: luxString(strings, en: "The settings can be restored only with it. If you forget it, the file is of no use.", ru: "Восстановить настройки можно будет только с ним. Если забудешь пароль, файл уже не открыть."),
+                present: { controller in
+                    presentImpl?(controller)
+                },
+                completion: { password in
+                    DispatchQueue.global(qos: .userInitiated).async {
+                        let data = LuxSettingsStore.shared.exportedData(password: password)
+                        DispatchQueue.main.async {
+                            luxShareSettings(context: context, data: data, name: "LuxGram-copy.json")
+                        }
+                    }
+                }
+            )
         case .restore:
             let theme = context.sharedContext.currentPresentationData.with { $0 }.theme
             presentImpl?(legacyICloudFilePicker(theme: theme, mode: .import, documentTypes: ["public.json", "public.text", "public.data"], completion: { urls in
@@ -114,12 +148,36 @@ private func luxPageController(context: AccountContext, page: LuxPage) -> ViewCo
                     return
                 }
                 let style = LuxSettingsStore.shared.current.style
-                if let data = try? Data(contentsOf: url), LuxSettingsStore.shared.restore(from: data) {
-                    let restored = LuxSettingsStore.shared.current.style
-                    if restored != style {
-                        luxApplyStyle(context: context, index: Int(restored))
+                let restored: () -> Void = {
+                    let newStyle = LuxSettingsStore.shared.current.style
+                    if newStyle != style {
+                        luxApplyStyle(context: context, index: Int(newStyle))
                     }
                     presentImpl?(luxAlert(context: context, text: luxString(strings, en: "The settings are restored.", ru: "Настройки восстановлены.")))
+                }
+                let data = try? Data(contentsOf: url)
+                if let data, LuxSettingsStore.isSealed(data) {
+                    presentImpl?(luxPasswordController(
+                        context: context,
+                        title: luxString(strings, en: "Password of the copy", ru: "Пароль копии"),
+                        text: "",
+                        actionTitle: luxString(strings, en: "Restore", ru: "Восстановить"),
+                        check: { password, finish in
+                            DispatchQueue.global(qos: .userInitiated).async {
+                                let isRestored = LuxSettingsStore.shared.restore(from: data, password: password)
+                                DispatchQueue.main.async {
+                                    if isRestored {
+                                        finish(nil)
+                                        restored()
+                                    } else {
+                                        finish(luxString(strings, en: "Wrong password, or the file is damaged.", ru: "Неверный пароль, или файл повреждён."))
+                                    }
+                                }
+                            }
+                        }
+                    ))
+                } else if let data, LuxSettingsStore.shared.restore(from: data) {
+                    restored()
                 } else {
                     presentImpl?(luxAlert(context: context, text: luxString(strings, en: "This is not a file with LuxGram settings.", ru: "Это не файл с настройками LuxGram.")))
                 }
@@ -195,9 +253,9 @@ private func luxAlert(context: AccountContext, text: String) -> ViewController {
 }
 
 /// The settings as a file for the share sheet of the system.
-private func luxShareSettings(context: AccountContext) {
-    let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("LuxGram-settings.json")
-    guard let data = LuxSettingsStore.shared.exportedData() else {
+private func luxShareSettings(context: AccountContext, data: Data?, name: String) {
+    let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(name)
+    guard let data else {
         return
     }
     do {

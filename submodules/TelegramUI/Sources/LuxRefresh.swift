@@ -24,8 +24,10 @@ final class LuxRefresh {
     private let identifier: String?
     private let accountsDisposable = MetaDisposable()
     private var messageDisposables: [AccountRecordId: Disposable] = [:]
-    /// Set when Apple has given an address: then its notifications come, and a second one of our own would be too much.
-    var hasAddress = false
+    /// Notifications come from Apple then, and a second one of our own would be too much.
+    private var hasAddress: Bool {
+        return LuxAddress.isAccepted
+    }
 
     init(context: Signal<SharedApplicationContext, NoError>) {
         self.context = context
@@ -202,7 +204,7 @@ final class LuxRefresh {
             if isLocked {
                 content.title = "LuxGram"
             }
-            if isLocked || !previews || messageId.peerId.namespace == Namespaces.Peer.SecretChat {
+            if isLocked || !previews || LuxChatLocks.shared.hasPassword(messageId.peerId) || messageId.peerId.namespace == Namespaces.Peer.SecretChat {
                 content.body = luxString(strings, en: "New message", ru: "Новое сообщение")
             }
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "\(LuxRefresh.mark)\(accountId.int64)_\(messageId.peerId.toInt64())_\(messageId.id)", content: content, trigger: nil), withCompletionHandler: nil)

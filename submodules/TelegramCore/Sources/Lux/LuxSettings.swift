@@ -11,6 +11,8 @@ public struct LuxSettings: Codable, Equatable {
     public var hideStories: Bool = false
     /// Before the first story of others: unnoticed or as usual.
     public var storiesAsk: Bool = false
+    /// Chats with a ghost mode of their own, see `LuxChatRules.swift`.
+    public var chatGhost: [String: Int32] = [:]
 
     // Messages.
     public var keepDeleted: Bool = true
@@ -32,6 +34,12 @@ public struct LuxSettings: Codable, Equatable {
     public var sleigh: Bool = true
     public var hidePhone: Bool = false
     public var folderTags: Bool = false
+    /// Moving pictures behind everything, zero is none. See `LuxMotion`.
+    public var motion: Int32 = 0
+    /// Plain panels in place of the glass of iOS 26, for those who find it hard to read.
+    public var noGlass: Bool = false
+    /// The family of the font, empty for the one of the phone.
+    public var font: String = ""
 
     // Video messages.
     public var roundSquare: Bool = false
@@ -43,6 +51,8 @@ public struct LuxSettings: Codable, Equatable {
     public var roundSteady: Bool = true
     public var roundZoom: Bool = true
     public var roundRear: Bool = false
+    /// A button that takes a ready video for a video message.
+    public var roundFromGallery: Bool = true
 
     // Voice and video messages: who speaks in them, zero is the user's own voice.
     public var voice: Int32 = 0
@@ -104,7 +114,7 @@ public struct LuxSettings: Codable, Equatable {
     public var mentionComma: Bool = false
     public var scrollHidesKeyboard: Bool = false
     public var noSendAs: Bool = false
-    /// 0: a reaction, 1: nothing, 2: a reply, 3: the text is copied.
+    /// 0: a reaction, 1: nothing, 2: a reply, 3: the text is copied, 4: an own message is edited.
     public var doubleTap: Int32 = 0
     public var noSwipeReply: Bool = false
     public var noNextChannel: Bool = false
@@ -117,6 +127,24 @@ public struct LuxSettings: Codable, Equatable {
     public var photoSide: Int32 = 0
     /// In seconds.
     public var seekStep: Int32 = 15
+
+    // What others and the servers get to know.
+    /// The name of the phone in the list of sessions, empty for the real one. A change needs a restart.
+    public var deviceName: String = ""
+    public var deviceSystem: String = ""
+    public var otherPlace: Bool = false
+    public var otherLatitude: Double = 0.0
+    public var otherLongitude: Double = 0.0
+    /// The addresses of proxies are asked for over HTTPS.
+    public var privateDns: Bool = false
+    /// Empty for the usual server, see `LuxDns`.
+    public var dnsServer: String = ""
+
+    // What Telegram sells.
+    /// More folders than the account may have, as far as the server lets them be.
+    public var moreFolders: Bool = true
+    /// The app behaves as if the account had Premium, the server still knows the truth.
+    public var showPremium: Bool = false
 
     public init() {
     }
@@ -131,6 +159,20 @@ public struct LuxSettings: Codable, Equatable {
         self.hideStories = try values.decodeIfPresent(Bool.self, forKey: .hideStories) ?? base.hideStories
         self.storiesAsk = try values.decodeIfPresent(Bool.self, forKey: .storiesAsk) ?? base.storiesAsk
         self.keepArchived = try values.decodeIfPresent(Bool.self, forKey: .keepArchived) ?? base.keepArchived
+        self.chatGhost = try values.decodeIfPresent([String: Int32].self, forKey: .chatGhost) ?? base.chatGhost
+        self.motion = try values.decodeIfPresent(Int32.self, forKey: .motion) ?? base.motion
+        self.noGlass = try values.decodeIfPresent(Bool.self, forKey: .noGlass) ?? base.noGlass
+        self.font = try values.decodeIfPresent(String.self, forKey: .font) ?? base.font
+        self.roundFromGallery = try values.decodeIfPresent(Bool.self, forKey: .roundFromGallery) ?? base.roundFromGallery
+        self.deviceName = try values.decodeIfPresent(String.self, forKey: .deviceName) ?? base.deviceName
+        self.deviceSystem = try values.decodeIfPresent(String.self, forKey: .deviceSystem) ?? base.deviceSystem
+        self.otherPlace = try values.decodeIfPresent(Bool.self, forKey: .otherPlace) ?? base.otherPlace
+        self.otherLatitude = try values.decodeIfPresent(Double.self, forKey: .otherLatitude) ?? base.otherLatitude
+        self.otherLongitude = try values.decodeIfPresent(Double.self, forKey: .otherLongitude) ?? base.otherLongitude
+        self.privateDns = try values.decodeIfPresent(Bool.self, forKey: .privateDns) ?? base.privateDns
+        self.dnsServer = try values.decodeIfPresent(String.self, forKey: .dnsServer) ?? base.dnsServer
+        self.moreFolders = try values.decodeIfPresent(Bool.self, forKey: .moreFolders) ?? base.moreFolders
+        self.showPremium = try values.decodeIfPresent(Bool.self, forKey: .showPremium) ?? base.showPremium
         self.keepDeleted = try values.decodeIfPresent(Bool.self, forKey: .keepDeleted) ?? base.keepDeleted
         self.keepEdits = try values.decodeIfPresent(Bool.self, forKey: .keepEdits) ?? base.keepEdits
         self.deletedMark = try values.decodeIfPresent(String.self, forKey: .deletedMark) ?? base.deletedMark
@@ -303,6 +345,12 @@ private struct LuxSettingsFile: Codable {
     let settings: LuxSettings
 }
 
+/// The same, closed with a password.
+private struct LuxSealedFile: Codable {
+    let luxgram: Int
+    let sealed: LuxSealed
+}
+
 /// The one copy of the settings. Read from any thread, `signal` tells the interface about every change.
 public final class LuxSettingsStore {
     public static let shared = LuxSettingsStore()
@@ -314,13 +362,17 @@ public final class LuxSettingsStore {
     private let promise: ValuePromise<LuxSettings>
 
     private init() {
-        self.defaults = LuxSettingsStore.groupDefaults() ?? UserDefaults.standard
+        self.defaults = LuxSettingsStore.sharedDefaults()
         var settings = LuxSettings()
         if let data = self.defaults.data(forKey: LuxSettingsStore.key), let stored = try? JSONDecoder().decode(LuxSettings.self, from: data) {
             settings = stored
         }
         self.value = Atomic<LuxSettings>(value: settings)
         self.promise = ValuePromise<LuxSettings>(settings, ignoreRepeated: true)
+    }
+
+    static func sharedDefaults() -> UserDefaults {
+        return LuxSettingsStore.groupDefaults() ?? UserDefaults.standard
     }
 
     /// The defaults the app and its extensions share. An extension's identifier is the app's with one more part.
@@ -346,7 +398,37 @@ public final class LuxSettingsStore {
     public func exportedData() -> Data? {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try? encoder.encode(LuxSettingsFile(luxgram: 1, settings: self.current))
+        var settings = self.current
+        // Which chats these are is nobody else's business.
+        settings.chatGhost = [:]
+        return try? encoder.encode(LuxSettingsFile(luxgram: 1, settings: settings))
+    }
+
+    /// A copy for oneself: everything is in it, and without the password nothing can be read.
+    public func exportedData(password: String) -> Data? {
+        guard let data = try? JSONEncoder().encode(LuxSettingsFile(luxgram: 1, settings: self.current)), let sealed = LuxSecret.seal(data, password: password) else {
+            return nil
+        }
+        return try? JSONEncoder().encode(LuxSealedFile(luxgram: 2, sealed: sealed))
+    }
+
+    /// Whether the file is one made by `exportedData(password:)`.
+    public static func isSealed(_ data: Data) -> Bool {
+        return (try? JSONDecoder().decode(LuxSealedFile.self, from: data)) != nil
+    }
+
+    /// False for a wrong password too.
+    public func restore(from data: Data, password: String) -> Bool {
+        guard let file = try? JSONDecoder().decode(LuxSealedFile.self, from: data), let opened = LuxSecret.open(file.sealed, password: password) else {
+            return false
+        }
+        guard let settings = (try? JSONDecoder().decode(LuxSettingsFile.self, from: opened))?.settings else {
+            return false
+        }
+        self.update { _ in
+            return settings
+        }
+        return true
     }
 
     /// Takes the settings from a file made by `exportedData`. False when it is some other file.
@@ -354,8 +436,10 @@ public final class LuxSettingsStore {
         guard let file = try? JSONDecoder().decode(LuxSettingsFile.self, from: data), file.luxgram >= 1 else {
             return false
         }
-        self.update { _ in
-            return file.settings
+        self.update { current in
+            var settings = file.settings
+            settings.chatGhost = current.chatGhost
+            return settings
         }
         return true
     }

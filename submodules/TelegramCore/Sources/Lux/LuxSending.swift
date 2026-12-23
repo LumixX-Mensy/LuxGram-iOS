@@ -12,7 +12,7 @@ extension LuxSettings {
 
 /// The same messages, without a sound for the one who gets them when the settings ask for it.
 func luxSilentMessages(_ messages: [(Bool, EnqueueMessage)], peerId: PeerId) -> [(Bool, EnqueueMessage)] {
-    guard LuxSettings.current.sendsSilently, peerId.namespace != Namespaces.Peer.SecretChat else {
+    guard LuxSettings.current.sendsSilently(to: peerId), peerId.namespace != Namespaces.Peer.SecretChat else {
         return messages
     }
     var result: [(Bool, EnqueueMessage)] = []
@@ -33,7 +33,7 @@ func luxSilentMessages(_ messages: [(Bool, EnqueueMessage)], peerId: PeerId) -> 
 /// An answer shows that the chat was seen, so the ghost mode tells the server about it then.
 func luxReadAfterSending(account: Account, peerId: PeerId) {
     let settings = LuxSettings.current
-    guard settings.hideRead, settings.readAfterSend, peerId.namespace != Namespaces.Peer.SecretChat else {
+    guard settings.hidesRead(in: peerId), settings.readAfterSend, peerId.namespace != Namespaces.Peer.SecretChat else {
         return
     }
     guard let stateManager = account.stateManager else {

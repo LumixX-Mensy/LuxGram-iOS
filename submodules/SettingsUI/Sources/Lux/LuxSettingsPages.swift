@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import Display
 import TelegramCore
 import TelegramPresentationData
 
@@ -125,6 +126,12 @@ func luxPageTitle(_ page: LuxPage, strings: PresentationStrings) -> String {
         return luxString(strings, en: "Video messages", ru: "Кружочки и квадраты")
     case .roundBitrate:
         return luxString(strings, en: "Bitrate", ru: "Битрейт")
+    case .motion:
+        return luxString(strings, en: "Moving background", ru: "Анимированный фон")
+    case .font:
+        return luxString(strings, en: "Font", ru: "Шрифт")
+    case .traces:
+        return luxString(strings, en: "What others see", ru: "Что видят другие")
     case .other:
         return luxString(strings, en: "Other", ru: "Другое")
     }
@@ -168,6 +175,12 @@ func luxPageRows(_ page: LuxPage, state: LuxPageState, strings: PresentationStri
         luxFillRound(&rows, settings)
     case .roundBitrate:
         luxFillRoundBitrate(&rows, settings)
+    case .motion:
+        luxFillMotion(&rows, state.settings)
+    case .font:
+        luxFillFont(&rows, state.settings)
+    case .traces:
+        luxFillTraces(&rows, state.settings)
     case .other:
         luxFillOther(&rows)
     }
@@ -366,12 +379,21 @@ private func luxFillGeneral(_ rows: inout LuxRows, _ state: LuxPageState) {
         infoEn: "The number Telegram gives to every person, group and channel. A username can be changed, an ID cannot.",
         infoRu: "Номер, который Telegram даёт каждому человеку, группе и каналу. Имя пользователя можно сменить, а ID остаётся навсегда.")
 
+    rows.page(.traces, "What others see", "Что видят другие",
+        infoEn: "Name of the phone, place, proxy",
+        infoRu: "Название телефона, место, прокси")
+
     rows.header("LuxGram sign", "Значок LuxGram")
     rows.add(.badge(title: rows.text("Sign next to my name", "Значок возле моего имени"), text: rows.text("Others with LuxGram will see its icon next to your name. In other apps the name looks as before.", "Люди с LuxGram увидят возле твоего имени его значок. В других приложениях имя выглядит как раньше."), value: state.badge))
     rows.toggle(settings, \.showBadges, "Show who has LuxGram", "Показывать, у кого LuxGram",
         infoEn: "The icon next to the names of those who switched it on: in the list of chats, in chats and in profiles.",
         infoRu: "Значок возле имени тех, кто его включил: в списке чатов, в переписке и в профиле.")
     rows.note("The sign works through an invisible mark at the end of your name and bio. For your contacts it is found in the bio, after the chat or the profile was opened.", "Значок держится на невидимой метке в конце имени и раздела «О себе». У твоих контактов он находится по разделу «О себе», после того как открыт чат или профиль.")
+
+    rows.header("Premium", "Premium")
+    rows.toggle(settings, \.showPremium, "Behave as with Premium", "Вести себя как с Premium",
+        infoEn: "Opens what works in the phone itself. What the servers of Telegram check, stays closed, and nobody else sees a star at your name. It changes after LuxGram is closed and opened again.",
+        infoRu: "Открывает то, что работает в самом телефоне. Что проверяют серверы Telegram, останется закрытым, и звезды возле твоего имени другие не увидят. Заработает, когда закроешь и снова откроешь LuxGram.")
 
     rows.header("Numbers and time", "Числа и время")
     rows.toggle(settings, \.exactNumbers, "Exact numbers", "Точные числа",
@@ -409,6 +431,13 @@ private func luxFillLook(_ rows: inout LuxRows, _ settings: LuxSettings) {
     rows.toggle(settings, \.sleigh, "Santa's sleigh between accounts", "Сани Деда Мороза при смене аккаунта",
         infoEn: "Santa flies by in his sleigh and pulls an arc of liquid glass over the screen: before it is the old account, behind it the new one. The phone trembles a little. Two quick taps on the “Settings” tab go to the next account.",
         infoRu: "Дед Мороз пролетает на санях и тянет за собой дугу жидкого стекла: перед ней старый аккаунт, за ней уже новый. Телефон слегка вибрирует. Два быстрых нажатия на вкладку «Настройки» переключают на следующий аккаунт.")
+    rows.page(.motion, label: (LuxMotion(rawValue: settings.motion) ?? .off).title(rows.strings), "Moving background", "Анимированный фон",
+        infoEn: "Northern lights, fireflies, sakura and others",
+        infoRu: "Северное сияние, светлячки, сакура и другие")
+    rows.page(.font, label: settings.font.isEmpty ? rows.text("Usual", "Обычный") : settings.font, "Font", "Шрифт")
+    rows.toggle(settings, \.noGlass, "Plain panels without glass", "Панели без стекла",
+        infoEn: "If text on the glass is hard to read. It changes after LuxGram is closed and opened again.",
+        infoRu: "Если на стекле плохо видно текст. Поменяется, когда закроешь и снова откроешь LuxGram.")
     rows.toggle(settings, \.snow, "Falling snow in the “Snowfall” style", "Падающий снег в стиле «Снежок»",
         infoEn: "Snow falls over all pages of the app. Uses a little more battery.",
         infoRu: "Снег идёт поверх всех страниц приложения. Тратит чуть больше батареи.")
@@ -432,6 +461,9 @@ private func luxFillLook(_ rows: inout LuxRows, _ settings: LuxSettings) {
 
     rows.header("Folders", "Папки")
     rows.add(.button(title: rows.text("Set up folders", "Настроить папки"), text: rows.text("Add, remove, rename and reorder them", "Добавить, убрать, переименовать, поменять порядок"), action: .folders))
+    rows.toggle(settings, \.moreFolders, "More folders than usual", "Больше папок, чем обычно",
+        infoEn: "LuxGram itself doesn't limit their number. Whether one more is saved, the server of Telegram decides.",
+        infoRu: "LuxGram не ограничивает их число. Сохранится ли ещё одна, решает сервер Telegram.")
     rows.toggle(settings, \.folderTags, "Folder tags in the chat list", "Теги папок в списке чатов",
         infoEn: "Every chat shows the names of its folders. Without Premium.",
         infoRu: "У каждого чата видны названия его папок. Без Premium.")
@@ -512,7 +544,7 @@ private func luxFillChats(_ rows: inout LuxRows, _ settings: LuxSettings) {
         infoRu: "В некоторых группах у поля ввода есть кружок с выбором, от чьего имени писать: от себя или от своего канала. Он исчезнет.")
 
     rows.header("Double tap on a message", "Двойное нажатие на сообщение")
-    let titles = [rows.text("Reaction", "Реакция"), rows.text("Nothing", "Ничего"), rows.text("Reply", "Ответить"), rows.text("Copy text", "Копировать текст")]
+    let titles = [rows.text("Reaction", "Реакция"), rows.text("Nothing", "Ничего"), rows.text("Reply", "Ответить"), rows.text("Copy text", "Копировать текст"), rows.text("Edit my message", "Изменить своё сообщение")]
     for (index, title) in titles.enumerated() {
         rows.number(settings, \.doubleTap, Int32(index), title: title)
     }
@@ -639,6 +671,9 @@ private func luxFillRound(_ rows: inout LuxRows, _ settings: LuxSettings) {
     rows.toggle(settings, \.roundZoom, "Zoom slider under the video", "Ползунок зума под видео",
         infoEn: "To the right the picture comes closer. Two fingers on the video move the slider too.",
         infoRu: "Вправо ближе. Два пальца на видео тоже двигают ползунок.")
+    rows.toggle(settings, \.roundFromGallery, "Round videos from the gallery", "Кружочки из галереи",
+        infoEn: "Choose one video under the paper clip and open the ⋯ menu: “Send as a round video” is there. LuxGram takes the middle of the picture and the first minute.",
+        infoRu: "Выбери одно видео под скрепкой и открой меню ⋯: там есть «Отправить кружочком». LuxGram возьмёт середину кадра и первую минуту.")
     rows.toggle(settings, \.roundRear, "Start with the rear camera", "Начинать с основной камеры",
         infoEn: "Video messages are recorded with the rear camera at first. You can still switch while recording.",
         infoRu: "Кружочки сразу снимаются на основную камеру. Во время записи её можно переключить.")
@@ -656,13 +691,72 @@ private func luxFillRoundBitrate(_ rows: inout LuxRows, _ settings: LuxSettings)
     rows.add(.note(luxRoundSummary(settings, strings: rows.strings)))
 }
 
+private func luxFillMotion(_ rows: inout LuxRows, _ settings: LuxSettings) {
+    rows.header("Background", "Фон")
+    for motion in LuxMotion.allCases {
+        rows.number(settings, \.motion, motion.rawValue, title: motion.title(rows.strings))
+    }
+    rows.note(
+        "It moves over all pages of LuxGram, in any style, and lets everything through that you tap. When you don't touch the phone for a while, it stops. It isn't there in the low power mode, and while it moves, it uses a little more battery.",
+        "Движется поверх всех страниц LuxGram, в любом стиле, и не мешает нажимать. Если долго не трогать телефон, остановится. В режиме энергосбережения его нет, а пока он движется, батарея тратится чуть быстрее."
+    )
+}
+
+private func luxFillFont(_ rows: inout LuxRows, _ settings: LuxSettings) {
+    rows.header("Font", "Шрифт")
+    rows.add(.choice(title: rows.text("The usual one", "Обычный"), text: nil, checked: settings.font.isEmpty, choice: .font("")))
+    for family in Font.luxFamilies() {
+        rows.add(.choice(title: family, text: nil, checked: settings.font == family, choice: .font(family)))
+    }
+    rows.note("The new font is there after LuxGram is closed and opened again.", "Новый шрифт появится, когда закроешь и снова откроешь LuxGram.")
+}
+
+private func luxFillTraces(_ rows: inout LuxRows, _ settings: LuxSettings) {
+    rows.header("In the list of devices", "В списке устройств")
+    rows.add(.input(title: rows.text("Phone", "Телефон"), placeholder: rows.text("as it is", "как есть"), text: settings.deviceName, key: \.deviceName))
+    rows.add(.input(title: rows.text("System", "Система"), placeholder: rows.text("as it is", "как есть"), text: settings.deviceSystem, key: \.deviceSystem))
+    rows.note(
+        "Telegram shows these names in “Devices”, in this account and nowhere else. They change after LuxGram is closed and opened again.",
+        "Под этими названиями телефон виден в разделе «Устройства» твоего аккаунта, больше нигде. Поменяются, когда закроешь и снова откроешь LuxGram."
+    )
+
+    rows.header("Place", "Место")
+    rows.toggle(settings, \.otherPlace, "Another place on the map", "Другое место на карте",
+        infoEn: "When you send your location, LuxGram takes the point you have chosen and not the one where you are.",
+        infoRu: "Когда отправляешь геопозицию, LuxGram берёт выбранную точку, а не ту, где ты находишься.")
+    var place: String?
+    if settings.otherLatitude != 0.0 || settings.otherLongitude != 0.0 {
+        place = String(format: "%.4f, %.4f", settings.otherLatitude, settings.otherLongitude)
+    }
+    rows.add(.button(title: rows.text("Choose the point", "Выбрать точку"), text: place ?? rows.text("Not chosen yet", "Ещё не выбрана"), action: .place), shown: settings.otherPlace)
+
+    rows.header("Proxy", "Прокси")
+    rows.toggle(settings, \.privateDns, "Private DNS", "Защищённый DNS",
+        infoEn: "The network of your provider doesn't learn which proxy you use: its address is asked for over an encrypted connection.",
+        infoRu: "Провайдер не узнает, каким прокси ты пользуешься: его адрес запрашивается через зашифрованное соединение.")
+    rows.add(.input(title: rows.text("Server", "Сервер"), placeholder: LuxDns.usualServer, text: settings.dnsServer, key: \.dnsServer), shown: settings.privateDns)
+    rows.note("This is not a valid address. It has to begin with https://", "Такой адрес не подойдёт. Он должен начинаться с https://", shown: settings.privateDns && LuxDns.server(settings.dnsServer) == nil)
+}
+
 private func luxFillOther(_ rows: inout LuxRows) {
     rows.header("New versions", "Новые версии")
     rows.add(.button(title: rows.text("Check for a new version", "Проверить обновление"), text: rows.text("Installed: ", "Стоит версия ") + luxVersion() + rows.text(". Opens the page of LuxGram on GitHub.", ". Откроется страница LuxGram на GitHub."), action: .checkUpdate))
 
     rows.header("Settings of LuxGram", "Настройки LuxGram")
     rows.add(.button(title: rows.text("Share or save the settings", "Поделиться или сохранить"), text: rows.text("Send the file with your settings to a friend or keep it. Accounts and chats are not in it.", "Отправь файл со своими настройками другу или сохрани его. Аккаунтов и переписки в нём нет."), action: .share))
+    rows.add(.button(title: rows.text("Save with a password", "Сохранить с паролем"), text: rows.text("A copy for yourself: nobody can read it without the password. The ghost modes of single chats are in it too.", "Копия для себя: без пароля её никто не прочитает. В ней есть и призрак для отдельных чатов."), action: .shareSealed))
     rows.add(.button(title: rows.text("Restore from a file", "Восстановить из файла"), text: rows.text("Choose a file saved here before.", "Выбери файл, сохранённый здесь раньше."), action: .restore))
+
+    rows.header("Safety", "Безопасность")
+    if let previous = LuxStarts.previous {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: rows.text("en_US", "ru_RU"))
+        formatter.dateStyle = .long
+        formatter.timeStyle = .short
+        rows.add(.note(rows.text("LuxGram was started before this on ", "Прошлый запуск LuxGram: ") + formatter.string(from: previous) + rows.text(". If it wasn't you, somebody had your phone.", ". Если это не ты, кто-то брал твой телефон.")))
+    } else {
+        rows.note("The time of the previous start of LuxGram will be here.", "Здесь будет время прошлого запуска LuxGram.")
+    }
 
     rows.gap()
     rows.add(.dangerous(title: rows.text("Reset the settings", "Сбросить настройки"), action: .reset))

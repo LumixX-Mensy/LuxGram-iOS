@@ -96,7 +96,7 @@ extension ChatListV2Screen {
             let wasInitialized = self.shared.folders != nil
             let selected = chatListV2ResolvedFolderSelection(selected: wasInitialized ? self.shared.selectedFolder : nil, previousOrder: previousOrder, order: order, first: first)
             let selectionChanged = selected != self.shared.selectedFolder
-            let filtersLimit = isPremium == false ? limits.maxFoldersCount : nil
+            let filtersLimit = isPremium == false && !LuxSettings.current.moreFolders ? limits.maxFoldersCount : nil
             let folders = ChatListV2FolderState(order: order, filters: filters, tabEntries: tabEntries, limit: filtersLimit)
 
             if selectionChanged && wasInitialized {

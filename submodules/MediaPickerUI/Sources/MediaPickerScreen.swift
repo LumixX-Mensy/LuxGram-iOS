@@ -318,14 +318,14 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
         }
     }
     
-    private let context: AccountContext
+    let context: AccountContext
     private var presentationData: PresentationData
     private var presentationDataDisposable: Disposable?
     private let updatedPresentationData: (initial: PresentationData, signal: Signal<PresentationData, NoError>)?
     private let style: Style
     private let warpContentsOnEdges: Bool
     
-    fileprivate var interaction: MediaPickerInteraction?
+    var interaction: MediaPickerInteraction?
     
     private let peer: EnginePeer?
     private let isScheduledMessages: Bool
@@ -385,6 +385,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
     public var legacyCompletion: (_ fromGallery: Bool, _ signals: [Any], _ silently: Bool, _ scheduleTime: Int32?, ChatSendMessageActionSheetController.SendParameters?, @escaping (String) -> UIView?, @escaping () -> Void) -> Void = { _, _, _, _, _, _, _ in }
     /// Whether photos and videos may go as the files of the library, see `LuxSettings.sendOriginal`.
     public var luxSendsOriginal: Bool = false
+    /// While a round video is being made, see `LuxRoundVideo.swift`.
+    var luxRoundDisposable: Disposable?
     public var preparedCompletion: ((_ fromGallery: Bool, _ messages: Signal<[LegacyAssetPickerEnqueueMessage], Void>, _ count: Int32, _ silently: Bool, _ scheduleTime: Int32?, ChatSendMessageActionSheetController.SendParameters?, @escaping (String) -> UIView?, @escaping () -> Void) -> Void)?
     public let chatMediaEditorItemStore: ChatMediaEditorItemStore?
     
@@ -3124,6 +3126,7 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
     
     deinit {
         self.presentationDataDisposable?.dispose()
+        self.luxRoundDisposable?.dispose()
         self.assetAvailabilityDisposable.dispose()
         self.batchDownloadDisposable.dispose()
     }
@@ -3936,6 +3939,15 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
                                 editingContext.setHighQualityPhoto(true)
                             }
                             self?.controllerNode.send(asFile: false, silently: false, scheduleTime: nil, animated: true, parameters: nil, completion: {})
+                        })))
+                    }
+                    if price == nil, self.luxSendsOriginal, self.preparedCompletion != nil, LuxSettings.current.roundFromGallery, let video = self.luxOnlyVideo() {
+                        items.append(.action(ContextMenuActionItem(text: luxString(strings, en: "Send as a round video", ru: "Отправить кружочком"), icon: { theme in
+                            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Camera"), color: theme.contextMenu.primaryColor)
+                        }, action: { [weak self] _, f in
+                            f(.default)
+                            
+                            self?.luxSendRound(video)
                         })))
                     }
                     if selectionCount > 1, price == nil {

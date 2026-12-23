@@ -232,7 +232,7 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
 
         var wantsGlass = false
         if #available(iOS 26.0, *) {
-            wantsGlass = !self.isFlat
+            wantsGlass = !self.isFlat && !GlassBackgroundView.useCustomGlassImpl
         }
         if wantsGlass {
             if self.backdropLayers == nil, let backdropLayers = LiquidGlassBackdropLayers(blurRadius: Constants.glassBlurRadius, scale: Constants.backdropScale) {

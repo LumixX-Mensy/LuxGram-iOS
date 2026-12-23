@@ -55,6 +55,7 @@ import WalletContext
 import WalletSendScreen
 import PasscodeCore
 import LiquidGlassShapes
+import GlassBackgroundComponent
 import MTProtoRustEngine
 import ChatControllerInteraction
 import ChatMediaSend
@@ -343,6 +344,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
         testIsLaunched = true
+        LuxStarts.record()
+        Font.luxFamily = LuxSettings.current.font
+        GlassBackgroundView.useCustomGlassImpl = LuxSettings.current.noGlass
         CrashReportCollector.shared.start()
         // Before any account asks for the speech model list: the library's version and this build.
         ChatInputDictationModels.registerClient()
@@ -443,6 +447,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.window = window
         self.nativeWindow = window
         
+        luxInstallMotion(in: window)
         luxInstallSnow(in: window)
         
         hostView.containerView.layer.addSublayer(MetalEngine.shared.rootLayer)
@@ -2169,6 +2174,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidEnterBackground() {
+        LuxChatLocks.shared.lockAll()
         self.luxRefresh?.schedule()
         let _ = (self.sharedContextPromise.get()
         |> take(1)
@@ -2289,11 +2295,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Logger.shared.log("App \(self.episodeId)", "register for notifications: didRegisterForRemoteNotificationsWithDeviceToken (deviceToken: \(hexString(deviceToken)))")
         self.notificationTokenPromise.set(.single(deviceToken))
-        self.luxRefresh?.hasAddress = true
     }
     
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         Logger.shared.log("App \(self.episodeId)", "register for notifications: didFailToRegisterForRemoteNotificationsWithError (error: \(error))")
+        LuxAddress.refused()
     }
     
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {

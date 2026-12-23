@@ -1,6 +1,7 @@
 import Foundation
 import CoreLocation
 import SwiftSignalKit
+import TelegramCore
 
 public enum DeviceLocationMode: Int32 {
     case preciseForeground = 0
@@ -146,7 +147,11 @@ extension DeviceLocationManager: CLLocationManagerDelegate {
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         assert(self.queue.isCurrent())
         
-        if let location = locations.first {
+        if var location = locations.first {
+            // LuxGram: the place chosen in its settings instead of the real one.
+            if let other = LuxSettings.current.otherCoordinate {
+                location = CLLocation(latitude: other.latitude, longitude: other.longitude)
+            }
             if self.currentTopMode != nil {
                 self.currentLocation = location
                 for subscriber in self.subscribers {

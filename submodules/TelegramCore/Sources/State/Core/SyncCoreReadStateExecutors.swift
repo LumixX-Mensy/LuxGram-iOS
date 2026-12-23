@@ -147,7 +147,7 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
                 return .single(.pushed(content: pushed))
             }
             // LuxGram's ghost mode: the chat is read here, the server is not told.
-            if LuxSettings.current.hideRead {
+            if LuxSettings.current.hidesRead(in: peerId) {
                 return .single(.pushed(content: pushed))
             }
             guard let inputPeer = apiInputSecretChat(peer) else {
@@ -182,7 +182,7 @@ private func syncCorePeerReadPush(postbox: Postbox, network: Network, peerId: Pe
                 }
             }
             // LuxGram's ghost mode: the chat is read here, the server is not told.
-            let pushedRead: Signal<Void, SyncCoreRequestError> = LuxSettings.current.hideRead ? .single(Void()) : read
+            let pushedRead: Signal<Void, SyncCoreRequestError> = LuxSettings.current.hidesRead(in: peerId) ? .single(Void()) : read
             if markedUnread {
                 sent = pushedRead
                 |> mapToSignal { _ -> Signal<Void, SyncCoreRequestError> in
@@ -314,7 +314,7 @@ private func syncCoreThreadReadPush(postbox: Postbox, network: Network, peerId: 
             }
         }
         // LuxGram's ghost mode: the thread is read here, the server is not told.
-        let pushedRead: Signal<Void, SyncCoreRequestError> = LuxSettings.current.hideRead ? .single(Void()) : sent
+        let pushedRead: Signal<Void, SyncCoreRequestError> = LuxSettings.current.hidesRead(in: peerId) ? .single(Void()) : sent
         return syncCoreReadStateAnswer(pushedRead
         |> map { _ -> SyncCoreReadStateAnswer in
             return .pushed(content: SyncCoreReadStateAnswerBox(.threadPushed(maxId: maxId)))

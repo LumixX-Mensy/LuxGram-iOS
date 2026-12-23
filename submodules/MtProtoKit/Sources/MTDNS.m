@@ -8,6 +8,7 @@
 #import <netinet/in.h>
 #import <net/if.h>
 
+#import <MtProtoKit/MTApiEnvironment.h>
 #import <MtProtoKit/MTQueue.h>
 #import <MtProtoKit/MTSignal.h>
 #import <MtProtoKit/MTBag.h>
@@ -248,7 +249,26 @@
     // its next and its completion as two steps, and a native answer landing in between
     // would reach MTTcpConnection as a second address and make it call connectToHost:
     // again on a socket that is already connecting.
-    return [[[self resolveHostnameNative:hostname port:port] timeout:10.0 onQueue:[MTQueue concurrentDefaultQueue] orSignal:[MTSignal single:hostname]] take:1];
+    MTSignal *native = [[[self resolveHostnameNative:hostname port:port] timeout:10.0 onQueue:[MTQueue concurrentDefaultQueue] orSignal:[MTSignal single:hostname]] take:1];
+    // LuxGram: with its private DNS the name is asked for over HTTPS first.
+    void (^resolver)(NSString *, void (^)(NSString *)) = LuxNetwork.resolver;
+    if (resolver == nil) {
+        return native;
+    }
+    MTSignal *asked = [[MTSignal alloc] initWithGenerator:^id<MTDisposable>(MTSubscriber *subscriber) {
+        resolver(hostname, ^(NSString *address) {
+            if (address.length != 0) {
+                [subscriber putNext:address];
+                [subscriber putCompletion];
+            } else {
+                [subscriber putError:nil];
+            }
+        });
+        return nil;
+    }];
+    return [[[asked timeout:6.0 onQueue:[MTQueue concurrentDefaultQueue] orSignal:[MTSignal fail:nil]] catch:^MTSignal *(__unused id error) {
+        return native;
+    }] take:1];
 }
 
 @end

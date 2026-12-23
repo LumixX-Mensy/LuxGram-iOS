@@ -365,6 +365,37 @@ static NSData *base64_decode(NSString *str) {
 
 @end
 
+static NSString *luxSystemVersion = nil;
+static void (^luxResolver)(NSString *hostname, void (^completion)(NSString *address)) = nil;
+
+@implementation LuxNetwork
+
++ (NSString *)systemVersion {
+    @synchronized (self) {
+        return luxSystemVersion;
+    }
+}
+
++ (void)setSystemVersion:(NSString *)systemVersion {
+    @synchronized (self) {
+        luxSystemVersion = [systemVersion copy];
+    }
+}
+
++ (void (^)(NSString *, void (^)(NSString *)))resolver {
+    @synchronized (self) {
+        return luxResolver;
+    }
+}
+
++ (void)setResolver:(void (^)(NSString *, void (^)(NSString *)))resolver {
+    @synchronized (self) {
+        luxResolver = [resolver copy];
+    }
+}
+
+@end
+
 @implementation MTApiEnvironment
 
 -(instancetype)init {
@@ -392,6 +423,10 @@ static NSData *base64_decode(NSString *str) {
         NSProcessInfo *pInfo = [NSProcessInfo processInfo];
         _systemVersion = [[[pInfo operatingSystemVersionString] componentsSeparatedByString:@" "] objectAtIndex:1];
 #endif
+        NSString *luxSystemVersion = LuxNetwork.systemVersion;
+        if (luxSystemVersion.length != 0) {
+            _systemVersion = luxSystemVersion;
+        }
         
 NSString *suffix = @"";
 #if TARGET_OS_OSX

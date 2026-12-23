@@ -572,7 +572,10 @@ func initializedNetwork(accountId: AccountRecordId, arguments: NetworkInitializa
             
             let serialization = Serialization()
             
-            var apiEnvironment = MTApiEnvironment(deviceModelName: arguments.deviceModelName)
+            let luxSettings = LuxSettings.current
+            LuxNetwork.systemVersion = luxSettings.deviceSystem.isEmpty ? nil : luxSettings.deviceSystem
+            LuxDns.install()
+            var apiEnvironment = MTApiEnvironment(deviceModelName: luxSettings.deviceName.isEmpty ? arguments.deviceModelName : luxSettings.deviceName)
             
             apiEnvironment.apiId = arguments.apiId
             apiEnvironment.langPack = arguments.languagesCategory

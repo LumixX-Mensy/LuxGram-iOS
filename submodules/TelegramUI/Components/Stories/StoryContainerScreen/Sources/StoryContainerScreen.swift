@@ -1417,7 +1417,7 @@ private final class StoryContainerScreenComponent: Component {
         /// author does not learn anything until then.
         private func luxAsksBefore(id: EngineStoryId, context: AccountContext) -> Bool {
             let settings = LuxSettings.current
-            if self.luxHasAnswer || !settings.storiesAsk || settings.hideStories || id.peerId == context.account.peerId {
+            if self.luxHasAnswer || !settings.storiesAsk || settings.hidesStories(of: id.peerId) || settings.ghost(in: id.peerId) != nil || id.peerId == context.account.peerId {
                 return false
             }
             self.luxWaitingStories.append(id)

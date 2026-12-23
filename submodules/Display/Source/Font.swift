@@ -2,6 +2,42 @@ import Foundation
 import UIKit
 
 public struct Font {
+    /// LuxGram: the family chosen in its settings, empty for the font of the phone. Set once, before anything is drawn.
+    public static var luxFamily: String = ""
+
+    private static func luxFont(_ size: CGFloat, _ weight: UIFont.Weight) -> UIFont? {
+        let family = self.luxFamily
+        if family.isEmpty {
+            return nil
+        }
+        let key = "lux_\(size)_\(weight.rawValue)"
+        if let font = self.cache.get(key) {
+            return font
+        }
+        let descriptor = UIFontDescriptor(fontAttributes: [
+            .family: family,
+            .traits: [UIFontDescriptor.TraitKey.weight: weight]
+        ])
+        let font = UIFont(descriptor: descriptor, size: size)
+        guard font.familyName == family else {
+            return nil
+        }
+        self.cache.set(font, key: key)
+        return font
+    }
+
+    /// The families of this phone that have letters for both English and Russian.
+    public static func luxFamilies() -> [String] {
+        let characters = Array("AgЖщЫя0".utf16)
+        return UIFont.familyNames.filter { family in
+            guard !family.hasPrefix("."), let name = UIFont.fontNames(forFamilyName: family).first, let font = UIFont(name: name, size: 16.0) else {
+                return false
+            }
+            var glyphs = [CGGlyph](repeating: 0, count: characters.count)
+            return CTFontGetGlyphsForCharacters(font as CTFont, characters, &glyphs, characters.count)
+        }.sorted()
+    }
+
     public enum Design {
         case regular
         case serif
@@ -289,18 +325,30 @@ public struct Font {
     }
     
     public static func regular(_ size: CGFloat) -> UIFont {
+        if let font = self.luxFont(size, .regular) {
+            return font
+        }
         return UIFont.systemFont(ofSize: size)
     }
     
     public static func medium(_ size: CGFloat) -> UIFont {
+        if let font = self.luxFont(size, .medium) {
+            return font
+        }
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.medium)
     }
     
     public static func semibold(_ size: CGFloat) -> UIFont {
+        if let font = self.luxFont(size, .semibold) {
+            return font
+        }
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.semibold)
     }
     
     public static func bold(_ size: CGFloat) -> UIFont {
+        if let font = self.luxFont(size, .bold) {
+            return font
+        }
         if #available(iOS 8.2, *) {
             return UIFont.boldSystemFont(ofSize: size)
         } else {
@@ -313,6 +361,9 @@ public struct Font {
     }
     
     public static func light(_ size: CGFloat) -> UIFont {
+        if let font = self.luxFont(size, .light) {
+            return font
+        }
         return UIFont.systemFont(ofSize: size, weight: UIFont.Weight.light)
     }
     
