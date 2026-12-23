@@ -2024,7 +2024,7 @@ public final class ChatControllerImpl: TelegramBaseController, ChatController, G
                 case 4:
                     // Somebody else's message cannot be edited, there the reaction stays.
                     if !message.flags.contains(.Incoming) {
-                        strongSelf.controllerInteraction?.setupEditMessage(message.id, { _ in })
+                        strongSelf.interfaceInteraction?.setupEditMessage(message.id, { _ in })
                         return
                     }
                 default:

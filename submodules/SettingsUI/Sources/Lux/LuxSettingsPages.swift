@@ -687,7 +687,7 @@ private func luxFillRoundBitrate(_ rows: inout LuxRows, _ settings: LuxSettings)
     }
     rows.note(
         "How much data every second of the video gets. For a circle LuxGram takes less when the recording is long, so that it fits into 10 MB. A square goes with the bitrate you choose.",
-        "Сколько данных достаётся каждой секунде видео. У длинного кружка LuxGram берёт меньше, чтобы он уместился в 12 МБ. Квадрат уходит с тем битрейтом, который ты выбрал(а)."
+        "Сколько данных достаётся каждой секунде видео. У длинного кружка LuxGram берёт меньше, чтобы он уместился в 10 МБ. Квадрат уходит с тем битрейтом, который ты выбрал(а)."
     )
     rows.add(.note(luxRoundSummary(settings, strings: rows.strings)))
 }

@@ -164,3 +164,16 @@ extension ChatControllerImpl {
         ), in: .window(.root))
     }
 }
+
+/// A notification from a chat with a password tells who wrote, not what.
+func luxNotifiedMessages(_ messages: [EngineRawMessage], strings: PresentationStrings) -> [EngineRawMessage] {
+    guard let peerId = messages.first?.id.peerId, LuxChatLocks.shared.hasPassword(peerId) else {
+        return messages
+    }
+    let text = luxString(strings, en: "New message", ru: "Новое сообщение")
+    var result: [EngineRawMessage] = []
+    for message in messages {
+        result.append(LuxChatLocks.covered(EngineMessage(message), text: text, keepsAuthor: true)._asMessage())
+    }
+    return result
+}
