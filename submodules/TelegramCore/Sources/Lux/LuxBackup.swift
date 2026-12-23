@@ -32,7 +32,7 @@ public final class LuxBackup {
     private static func deriveKey(_ passphrase: String, salt: Data) -> Data {
         var derivedKey = Data(count: kCCKeySizeAES256)
         let passphraseData = Data(passphrase.utf8)
-        derivedKey.withUnsafeMutableBytes { derivedBytes in
+        _ = derivedKey.withUnsafeMutableBytes { derivedBytes in
             passphraseData.withUnsafeBytes { passphraseBytes in
                 salt.withUnsafeBytes { saltBytes in
                     CCKeyDerivationPBKDF(
