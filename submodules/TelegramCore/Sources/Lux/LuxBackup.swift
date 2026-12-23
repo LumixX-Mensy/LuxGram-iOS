@@ -60,7 +60,8 @@ public final class LuxBackup {
         let key = deriveKey(passphrase, salt: salt)
 
         var outputLength: Int = 0
-        var output = Data(count: data.count + kCCBlockSizeAES128)
+        let outputSize = data.count + kCCBlockSizeAES128
+        var output = Data(count: outputSize)
         let status = output.withUnsafeMutableBytes { outputBytes in
             data.withUnsafeBytes { dataBytes in
                 key.withUnsafeBytes { keyBytes in
@@ -72,7 +73,7 @@ public final class LuxBackup {
                             keyBytes.baseAddress, kCCKeySizeAES256,
                             ivBytes.baseAddress,
                             dataBytes.baseAddress, data.count,
-                            outputBytes.baseAddress, output.count,
+                            outputBytes.baseAddress, outputSize,
                             &outputLength
                         )
                     }
@@ -92,7 +93,8 @@ public final class LuxBackup {
         let key = deriveKey(passphrase, salt: salt)
 
         var outputLength: Int = 0
-        var output = Data(count: ciphertext.count + kCCBlockSizeAES128)
+        let decOutputSize = ciphertext.count + kCCBlockSizeAES128
+        var output = Data(count: decOutputSize)
         let status = output.withUnsafeMutableBytes { outputBytes in
             ciphertext.withUnsafeBytes { cipherBytes in
                 key.withUnsafeBytes { keyBytes in
@@ -104,7 +106,7 @@ public final class LuxBackup {
                             keyBytes.baseAddress, kCCKeySizeAES256,
                             ivBytes.baseAddress,
                             cipherBytes.baseAddress, ciphertext.count,
-                            outputBytes.baseAddress, output.count,
+                            outputBytes.baseAddress, decOutputSize,
                             &outputLength
                         )
                     }
