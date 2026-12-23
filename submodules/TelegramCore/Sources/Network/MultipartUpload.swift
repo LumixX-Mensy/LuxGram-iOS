@@ -119,6 +119,20 @@ enum HeaderPartState {
     case ready
 }
 
+/// Which connection carried a file after the shared one was silent: the next files take it at once.
+private enum LuxUploadRoute {
+    private static let state = Atomic<(attempt: Int, until: Double)>(value: (attempt: 0, until: 0.0))
+    
+    static func worked(attempt: Int) {
+        let _ = LuxUploadRoute.state.swap((attempt: attempt, until: CFAbsoluteTimeGetCurrent() + 30.0 * 60.0))
+    }
+    
+    static var attempt: Int? {
+        let state = LuxUploadRoute.state.with { $0 }
+        return CFAbsoluteTimeGetCurrent() < state.until ? state.attempt : nil
+    }
+}
+
 final class MultipartUploadManager {
     var parallelParts: Int
     private let luxKeepsPartSize: Bool
@@ -156,6 +170,7 @@ final class MultipartUploadManager {
     private let luxIsWaiting: () -> Bool
     private var luxSpare: Download?
     private var luxStallCount = 0
+    private var luxSpareAttempt = 0
     private var luxLastAnswer: Double = 0.0
     private var luxStallTimer: SwiftSignalKit.Timer?
     
@@ -236,6 +251,9 @@ final class MultipartUploadManager {
     
     func start() {
         self.queue.async { [self] in
+            if let attempt = LuxUploadRoute.attempt {
+                self.luxTakeSpare(attempt: attempt)
+            }
             self.dataDisposable.set((self.dataSignal
             |> deliverOn(self.queue)).startStrict(next: { [weak self] data in
                 if let strongSelf = self {
@@ -244,7 +262,7 @@ final class MultipartUploadManager {
                 }
             }))
             
-            let luxStallTimer = SwiftSignalKit.Timer(timeout: 5.0, repeat: true, completion: { [weak self] in
+            let luxStallTimer = SwiftSignalKit.Timer(timeout: 2.0, repeat: true, completion: { [weak self] in
                 self?.luxCheckStall()
             }, queue: self.queue)
             self.luxStallTimer = luxStallTimer
@@ -285,6 +303,9 @@ final class MultipartUploadManager {
                 return
             }
             self.luxLastAnswer = CFAbsoluteTimeGetCurrent()
+            if self.luxSpare != nil && self.luxStallCount > 0 {
+                LuxUploadRoute.worked(attempt: self.luxSpareAttempt)
+            }
             self.luxSentParts.removeValue(forKey: offset)
             completed()
         }))
@@ -305,8 +326,9 @@ final class MultipartUploadManager {
         for (_, (size, _)) in self.uploadingParts {
             sentBytes += size
         }
-        // A slow network is no stuck connection: 20 KB in a second is enough to be waited for.
-        let limit = max(15.0 * Double(min(self.luxStallCount, 3) + 1), Double(sentBytes) / (20.0 * 1024.0))
+        // A slow network is no stuck connection: 20 KB in a second is enough to be waited for, 40 KB the first time.
+        let speed = self.luxStallCount == 0 ? 40.0 : 20.0
+        let limit = max(6.0 + 8.0 * Double(min(self.luxStallCount, 4)), Double(sentBytes) / (speed * 1024.0))
         if now - self.luxLastAnswer < limit {
             return
         }
@@ -316,7 +338,13 @@ final class MultipartUploadManager {
         
         LuxSendLog.add(en: "no answer for \(Int(limit)) s, trying another connection", ru: "\(Int(limit)) с без ответа, пробую другое соединение")
         
-        let _ = (self.luxOpenSpare(self.luxStallCount)
+        self.luxTakeSpare(attempt: self.luxSpareAttempt + 1)
+    }
+    
+    /// Everything that is on its way goes again over another connection. The server takes a part twice without harm.
+    private func luxTakeSpare(attempt: Int) {
+        self.luxSpareAttempt = attempt
+        let _ = (self.luxOpenSpare(attempt)
         |> take(1)
         |> deliverOn(self.queue)).startStandalone(next: { [weak self] download in
             guard let self else {

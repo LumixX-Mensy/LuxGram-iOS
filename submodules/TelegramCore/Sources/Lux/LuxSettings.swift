@@ -21,7 +21,7 @@ public struct LuxSettings: Codable, Equatable {
     public var allowCopying: Bool = true
     public var cleanFiles: Bool = true
     /// Telegram's connection as it was before December 2026. Read when an account starts, so a change needs a restart.
-    public var oldNetwork: Bool = false
+    public var oldNetwork: Bool = true
     public var askBeforeCall: Bool = false
     /// Now and then iOS lets the closed app look for new messages, see `LuxRefresh`.
     public var watch: Bool = true
