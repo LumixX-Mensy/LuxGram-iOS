@@ -25,7 +25,7 @@ struct LuxPageState: Equatable {
 private let luxRoundSides: [Int32] = [320, 480, 640, 720, 1080, 2160]
 /// In kilobits per second, zero leaves the choice to LuxGram.
 private let luxRoundBitrates: [Int32] = [0, 50000, 30000, 20000, 12000, 8000, 4000, 2000, 1200, 750]
-private let luxSeekSteps: [Int32] = [5, 10, 15, 30]
+private let luxSeekSteps: [Int32] = [5, 10, 15, 30, 60]
 
 func luxVersion() -> String {
     let info = Bundle.main.infoDictionary
@@ -597,6 +597,7 @@ private func luxFillMedia(_ rows: inout LuxRows, _ state: LuxPageState) {
     rows.toggle(settings, \.oldNetwork, "The previous connection module", "Прежний сетевой модуль",
         infoEn: "Try it when voice messages or round videos are sent slowly or not at all. It works after LuxGram is closed and opened again.",
         infoRu: "Попробуй, если голосовые или кружки отправляются медленно или не уходят. Заработает, когда закроешь и снова откроешь LuxGram.")
+    rows.add(.button(title: rows.text("Check sending", "Проверить отправку"), text: rows.text("Shows whether files get through to Telegram", "Покажет, доходят ли файлы до Telegram"), action: .checkSending))
 
     rows.header("Camera", "Камера")
     rows.toggle(settings, \.noGalleryCamera, "No live camera in the gallery", "Не включать камеру в галерее",
@@ -605,7 +606,7 @@ private func luxFillMedia(_ rows: inout LuxRows, _ state: LuxPageState) {
 
     rows.header("Rewinding step of a video", "Шаг перемотки видео")
     for step in luxSeekSteps {
-        rows.number(settings, \.seekStep, step, title: "\(step)" + rows.text(" s", " сек."))
+        rows.number(settings, \.seekStep, step, title: step == 60 ? rows.text("1 minute", "1 минута") : "\(step)" + rows.text(" s", " сек."))
     }
 }
 

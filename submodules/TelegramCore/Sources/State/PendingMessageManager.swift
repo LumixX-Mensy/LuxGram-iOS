@@ -71,6 +71,8 @@ private final class PendingMessageContext {
     var error: PendingMessageFailureReason?
     var statusSubscribers = Bag<(PendingMessageStatus?, PendingMessageFailureReason?) -> Void>()
     var forcedReuploadOnce: Bool = false
+    /// When the upload last moved on.
+    var luxProgressTime: Double = 0.0
     let postponeDisposable = MetaDisposable()
     var postponeSending = false
 }
@@ -263,6 +265,7 @@ public final class PendingMessageManager {
     
     private var messageContexts: [MessageId: PendingMessageContext] = [:]
     private var pendingMessageIds = Set<MessageId>()
+    private var luxCheckedPeerIds = Set<PeerId>()
     private var liveTypingDraftKeys: Set<PeerAndThreadId> = []
     private let allTypingDraftsDisposable = MetaDisposable()
     private var forwardSendGateGroups: [PeerAndThreadId: [[(PendingMessageContext, Message, ForwardSourceInfoAttribute)]]] = [:]
@@ -607,7 +610,9 @@ public final class PendingMessageManager {
         for contextId in messageIdsForPeer {
             if contextId < id {
                 let context = self.messageContexts[contextId]!
-                if case .uploading = context.state {
+                // A file that has not moved for a long time doesn't hold up the next ones of its chat any more.
+                if case .uploading = context.state, CFAbsoluteTimeGetCurrent() - context.luxProgressTime < 40.0 {
+                    self.luxCheckLater(peerId: id.peerId)
                     return false
                 }
             } else {
@@ -616,6 +621,21 @@ public final class PendingMessageManager {
         }
         
         return true
+    }
+    
+    /// Looks again whether the file that holds up the others still moves.
+    private func luxCheckLater(peerId: PeerId) {
+        if !self.luxCheckedPeerIds.insert(peerId).inserted {
+            return
+        }
+        let _ = (Signal<Void, NoError>.complete()
+        |> delay(15.0, queue: self.queue)).startStandalone(completed: { [weak self] in
+            guard let self else {
+                return
+            }
+            self.luxCheckedPeerIds.remove(peerId)
+            self.updateWaitingUploads(peerId: peerId)
+        })
     }
     
     private func beginSendingMessages(_ ids: [MessageId]) {
@@ -1076,6 +1096,7 @@ public final class PendingMessageManager {
     }
     
     private func notifyMessageFailure(ids: [MessageId], code: String) {
+        LuxSendLog.add(en: "a message was not sent: \(code)", ru: "сообщение не ушло: \(code)")
         if let reason = sendMessageReasonForError(code) {
             for id in ids {
                 if let context = self.messageContexts[id] {
@@ -1095,6 +1116,7 @@ public final class PendingMessageManager {
 
     private func beginUploadingMessage(messageContext: PendingMessageContext, id: MessageId, threadId: Int64?, groupId: Int64?, uploadSignal: Signal<PendingMessageUploadedContentResult, PendingMessageUploadError>) {
         messageContext.state = .uploading(groupId: groupId)
+        messageContext.luxProgressTime = CFAbsoluteTimeGetCurrent()
         
         let status = PendingMessageStatus(isRunning: true, progress: PendingMessageStatus.Progress(progress: 0.0))
         messageContext.status = status
@@ -1132,6 +1154,9 @@ public final class PendingMessageManager {
                     case let .progress(progress):
                         if let current = strongSelf.messageContexts[id] {
                             let status = PendingMessageStatus(isRunning: true, progress: PendingMessageStatus.Progress(progress))
+                            if current.status != status {
+                                current.luxProgressTime = CFAbsoluteTimeGetCurrent()
+                            }
                             current.status = status
                             for subscriber in current.statusSubscribers.copyItems() {
                                 subscriber(current.status, current.error)
@@ -1166,6 +1191,7 @@ public final class PendingMessageManager {
             if case let .waitingForUploadToStart(groupId, uploadSignal) = context.state {
                 if self.canBeginUploadingMessage(id: contextId, type: context.contentType ?? .media), !context.postponeSending {
                     context.state = .uploading(groupId: groupId)
+                    context.luxProgressTime = CFAbsoluteTimeGetCurrent()
                     let status = PendingMessageStatus(isRunning: true, progress: PendingMessageStatus.Progress(progress: 0.0))
                     context.status = status
                     for subscriber in context.statusSubscribers.copyItems() {
@@ -1182,6 +1208,18 @@ public final class PendingMessageManager {
                     self.addContextActivityIfNeeded(context, peerId: PeerActivitySpace(peerId: peerId, category: activityCategory))
                     self.updatePendingMediaUploads()
                     context.uploadDisposable.set((uploadSignal
+                    |> deliverOn(self.queue)
+                    |> `catch` { [weak self] _ -> Signal<PendingMessageUploadedContentResult, NoError> in
+                        // Without this a failed file stayed "on its way" for ever, and every next one waited for it.
+                        guard let self else {
+                            return .complete()
+                        }
+                        self.notifyMessageFailure(ids: [contextId], code: "internal")
+                        return failMessages(postbox: self.postbox, ids: [contextId])
+                        |> mapToSignal { _ in
+                            return .complete()
+                        }
+                    }
                     |> deliverOn(self.queue)).start(next: { [weak self] next in
                         if let strongSelf = self {
                             assert(strongSelf.queue.isCurrent())
@@ -1190,6 +1228,9 @@ public final class PendingMessageManager {
                                 case let .progress(progress):
                                     if let current = strongSelf.messageContexts[contextId] {
                                         let status = PendingMessageStatus(isRunning: true, progress: PendingMessageStatus.Progress(progress))
+                                        if current.status != status {
+                                            current.luxProgressTime = CFAbsoluteTimeGetCurrent()
+                                        }
                                         current.status = status
                                         for subscriber in current.statusSubscribers.copyItems() {
                                             subscriber(context.status, context.error)

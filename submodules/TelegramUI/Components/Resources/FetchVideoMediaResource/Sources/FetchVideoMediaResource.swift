@@ -555,6 +555,11 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
             }
         }
         let filteredPath = filteredPaths.first ?? ""
+        if !filteredPaths.contains(where: { FileManager.default.fileExists(atPath: $0) }) {
+            // The recording was a temporary file and is gone: an error instead of waiting for ever.
+            subscriber.putError(.generic)
+            return EmptyDisposable
+        }
         
         let defaultPreset = TGMediaVideoConversionPreset(rawValue: UInt32(UserDefaults.standard.integer(forKey: "TG_preferredVideoPreset_v0")))
         let qualityPreset = MediaQualityPreset(preset: defaultPreset)
@@ -641,6 +646,8 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
                                 subscriber.putNext(.dataPart(resourceOffset: range!.lowerBound, data: data, range: range!, complete: false))
                                 subscriber.putNext(.replaceHeader(data: data, range: 0 ..< streamingVideoHeaderLength(dataCount: data.count, streamingHeaderEnd: streamingHeaderEnd)))
                                 subscriber.putNext(.dataPart(resourceOffset: Int64(data.count), data: Data(), range: 0 ..< 0, complete: true))
+                            } else {
+                                subscriber.putError(.generic)
                             }
                         }
                     } else {

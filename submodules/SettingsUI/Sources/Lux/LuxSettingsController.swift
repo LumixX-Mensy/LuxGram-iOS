@@ -11,6 +11,7 @@ import AccountContext
 import ChatListUI
 import LegacyMediaPickerUI
 import PromptUI
+import OverlayStatusController
 import LocationUI
 import CoreLocation
 
@@ -106,6 +107,15 @@ private func luxPageController(context: AccountContext, page: LuxPage) -> ViewCo
             })
         case .channel:
             openLinkImpl?(luxChannelLink)
+        case .checkSending:
+            let theme = context.sharedContext.currentPresentationData.with { $0 }.theme
+            let loading = OverlayStatusController(theme: theme, type: .loading(cancelled: nil))
+            presentImpl?(loading)
+            let _ = (luxSendingReport(engine: context.engine)
+            |> deliverOnMainQueue).startStandalone(next: { [weak loading] report in
+                loading?.dismiss()
+                presentImpl?(luxAlert(context: context, text: luxSendingText(strings, report)))
+            })
         case .checkUpdate:
             openLinkImpl?(luxUpdatesLink)
         case .place:
@@ -243,6 +253,37 @@ private func luxPageController(context: AccountContext, page: LuxPage) -> ViewCo
         context.sharedContext.openExternalUrl(context: context, urlContext: .generic, url: link, forceExternal: false, presentationData: context.sharedContext.currentPresentationData.with { $0 }, navigationController: controller?.navigationController as? NavigationController, dismissInput: {})
     }
     return controller
+}
+
+private func luxSendingText(_ strings: PresentationStrings, _ report: LuxSendingReport) -> String {
+    let answer: (Double?) -> String = { seconds in
+        guard let seconds else {
+            return luxString(strings, en: "files don't get through", ru: "файлы не проходят")
+        }
+        let value = String(format: "%.1f", seconds)
+        return luxString(strings, en: "works, \(value) s", ru: "работает, \(value) с")
+    }
+    let newName = luxString(strings, en: "New network module", ru: "Новый сетевой модуль")
+    let oldName = luxString(strings, en: "Previous network module", ru: "Прежний сетевой модуль")
+    var lines: [String] = []
+    lines.append((report.currentIsNew ? newName : oldName) + ": " + answer(report.current))
+    if report.hasOther {
+        lines.append(oldName + ": " + answer(report.other))
+        if report.current == nil && report.other != nil {
+            lines.append(luxString(strings, en: "Turn on “The previous connection module” and open LuxGram again.", ru: "Включи «Прежний сетевой модуль» и открой LuxGram заново."))
+        }
+    }
+    lines.append(luxString(strings, en: "Messages waiting: \(report.waitingCount)", ru: "Ждут отправки: \(report.waitingCount)"))
+    let events = LuxSendLog.events.suffix(8)
+    if !events.isEmpty {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        lines.append("")
+        for event in events {
+            lines.append(formatter.string(from: event.date) + " " + luxString(strings, en: event.en, ru: event.ru))
+        }
+    }
+    return lines.joined(separator: "\n")
 }
 
 private func luxAlert(context: AccountContext, text: String) -> ViewController {

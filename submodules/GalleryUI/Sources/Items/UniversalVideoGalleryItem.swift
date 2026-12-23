@@ -1227,7 +1227,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
             return true
         }
         
-        if case let .playback(_, seekable) = self.footerContentNode.content, seekable {
+        // A shorter one has its buttons, a double tap has other uses there.
+        if case let .playback(_, seekable) = self.footerContentNode.content, seekable, (self.playerStatusValue?.duration ?? 0.0) >= 5.0 {
             if location.x >= self.bounds.width * 0.3 {
                 self.footerContentNode.seekForward?(LuxSettings.current.seekSeconds)
             } else {
@@ -1656,7 +1657,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                 }
                 if let file = file {
                     for attribute in file.attributes {
-                        if case let .Video(duration, _, _, _, _, _) = attribute, duration >= 30 {
+                        if case .Video = attribute {
                             hintSeekable = true
                             break
                         }
@@ -1741,7 +1742,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                     var initialBuffering = false
                     var isPlaying = false
                     var isPaused = true
-                    var seekable = hintSeekable
+                    var seekable = hintSeekable && !strongSelf.isLivePhoto
                     var hasStarted = strongSelf.hasStartedOnce
                     var displayProgress = true
                     if let value = value {
@@ -1811,7 +1812,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                 }
                         }
                         if !value.duration.isZero {
-                            seekable = value.duration >= 5.0
+                            seekable = !strongSelf.isLivePhoto
                         }
                     }
                     
@@ -3545,6 +3546,41 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
     }
 
 
+    /// How far the buttons beside the gear move the video.
+    private func luxSeekStepItem() -> ContextMenuItem {
+        let strings = self.presentationData.strings
+        let title: (Int32) -> String = { step in
+            return step == 60 ? luxString(strings, en: "1 minute", ru: "1 минута") : "\(step)" + luxString(strings, en: " s", ru: " сек.")
+        }
+        let current = Int32(LuxSettings.current.seekSeconds)
+        return .action(ContextMenuActionItem(text: luxString(strings, en: "Buttons skip by", ru: "Кнопки перематывают на"), textLayout: .secondLineWithValue(title(current)), icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Settings"), color: theme.contextMenu.primaryColor)
+        }, action: { [weak self] c, _ in
+            var items: [ContextMenuItem] = []
+            items.append(.action(ContextMenuActionItem(text: strings.Common_Back, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.contextMenu.primaryColor)
+            }, iconPosition: .left, action: { c, _ in
+                c?.popItems()
+            })))
+            items.append(.separator)
+            let steps: [Int32] = [5, 10, 15, 30, 60]
+            for step in steps {
+                items.append(.action(ContextMenuActionItem(text: title(step), icon: { theme in
+                    return step == current ? generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Check"), color: theme.contextMenu.primaryColor) : nil
+                }, action: { [weak self] _, f in
+                    f(.default)
+                    LuxSettingsStore.shared.update { current in
+                        var updated = current
+                        updated.seekStep = step
+                        return updated
+                    }
+                    self?.footerContentNode.requestLayout?(.immediate)
+                })))
+            }
+            c?.pushItems(items: .single(ContextController.Items(content: .list(items))))
+        }))
+    }
+
     private func contextMenuMainItems(isSettings: Bool, dismiss: @escaping () -> Void) -> Signal<(items: [ContextMenuItem], topItems: [ContextMenuItem]), NoError> {
         guard let videoNode = self.videoNode, let item = self.item else {
             return .single(([], []))
@@ -3699,6 +3735,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                         }
                     }
                 }
+                items.append(.separator)
+                items.append(strongSelf.luxSeekStepItem())
             } else {
                 if let (message, maybeFile, _) = strongSelf.contentInfo(), let file = maybeFile, !message.isCopyProtected() && !message.containsSecretMedia && !item.peerIsCopyProtected && message.paidContent == nil {
                     items.append(.action(ContextMenuActionItem(text: strongSelf.presentationData.strings.Gallery_MenuSaveToGallery, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Download"), color: theme.actionSheet.primaryTextColor) }, action: { c, _ in

@@ -43,6 +43,7 @@ enum LuxAction: Equatable {
     case resetTabs
     case channel
     case checkUpdate
+    case checkSending
     case share
     case shareSealed
     case restore

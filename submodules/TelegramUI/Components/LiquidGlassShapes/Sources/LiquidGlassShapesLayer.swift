@@ -2,6 +2,7 @@ import Foundation
 import UIKit
 import Metal
 import Display
+import GlassBackgroundComponent
 import MetalEngine
 
 /// What a `LiquidGlassShapesLayer` draws, supplied by the component that owns it.

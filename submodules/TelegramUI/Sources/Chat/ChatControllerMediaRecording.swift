@@ -124,6 +124,9 @@ import ChatMediaInputStickerGridItem
 extension ChatControllerImpl {
     func requestAudioRecorder(beginWithTone: Bool, existingDraft: ChatInterfaceMediaDraftState.Audio? = nil) {
         if self.audioRecorderValue == nil {
+            // A change of the voice that was cut short belongs to the recording before.
+            self.luxIsChangingVoice = false
+            self.luxSendAfterVoice = nil
             if self.recorderFeedback == nil && existingDraft == nil {
                 self.recorderFeedback = HapticFeedback()
                 self.recorderFeedback?.prepareImpact(.light)
