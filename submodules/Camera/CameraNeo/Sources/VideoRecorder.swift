@@ -6,6 +6,7 @@ import CoreVideo
 import VideoToolbox
 import Camera
 import DeviceModel
+import LuxVoice
 
 // Mutated only on the media queue. Each recording owns its statistics even when
 // the frame processor is reused or its last GPU command finishes after stopping.
@@ -170,6 +171,13 @@ private struct PendingAudioSample {
     let timelineEndTime: CMTime
 }
 
+/// A sound that is still being said with the chosen voice, and the time it gets in the recording.
+private struct LuxAwaitedSound {
+    let rawPresentationTime: CMTime
+    let timelinePresentationTime: CMTime
+    let timelineEndTime: CMTime
+}
+
 private struct VideoTransition {
     let from: Camera.Position
     let to: Camera.Position
@@ -232,6 +240,9 @@ final class VideoRecorder {
     private var pendingFirstVideoFrame: PendingVideoFrame?
     private var pendingAudioBuffers: [PendingAudioSample] = []
 
+    private let luxVoice: LuxSoundChanger?
+    private var luxAwaitedSounds: [LuxAwaitedSound] = []
+
     private var recordingStartTime: CMTime?
     private var lastVideoTime: CMTime?
     private var videoTimelineOffset: CMTime = .zero
@@ -280,6 +291,8 @@ final class VideoRecorder {
         self.runtimeFailure = runtimeFailure
         self.completion = completion
         self.audioReachedStopTarget = !hasAudio
+        self.luxVoice = LuxRoundVideo.current.with { $0 }.speaker
+        self.luxVoice?.beginPart()
     }
 
     func beginSingleCameraSwitch(generation: Int, from: Camera.Position, to: Camera.Position) {
@@ -533,11 +546,37 @@ final class VideoRecorder {
             }
         }
 
-        self.pendingAudioBuffers.append(PendingAudioSample(
-            sampleBuffer: sampleBuffer,
-            timelinePresentationTime: timelinePresentationTime,
-            timelineEndTime: timelineEndTime
-        ))
+        var reachedTime: CMTime?
+        if let luxVoice = self.luxVoice {
+            // The voice comes a few buffers later, and only it gets into the file.
+            self.luxAwaitedSounds.append(LuxAwaitedSound(
+                rawPresentationTime: rawPresentationTime,
+                timelinePresentationTime: timelinePresentationTime,
+                timelineEndTime: timelineEndTime
+            ))
+            luxVoice.change(sampleBuffer, give: { changedBuffer in
+                let changedTime = changedBuffer.presentationTime
+                while !self.luxAwaitedSounds.isEmpty {
+                    let awaited = self.luxAwaitedSounds.removeFirst()
+                    if awaited.rawPresentationTime == changedTime {
+                        self.pendingAudioBuffers.append(PendingAudioSample(
+                            sampleBuffer: changedBuffer,
+                            timelinePresentationTime: awaited.timelinePresentationTime,
+                            timelineEndTime: awaited.timelineEndTime
+                        ))
+                        reachedTime = awaited.timelineEndTime
+                        break
+                    }
+                }
+            })
+        } else {
+            self.pendingAudioBuffers.append(PendingAudioSample(
+                sampleBuffer: sampleBuffer,
+                timelinePresentationTime: timelinePresentationTime,
+                timelineEndTime: timelineEndTime
+            ))
+            reachedTime = timelineEndTime
+        }
         if self.recordingStartTime == nil {
             self.trimPendingAudioBeforeVideoStart()
         } else if !self.validatePendingAudioDuration() {
@@ -548,7 +587,9 @@ final class VideoRecorder {
         self.tryStartWriting()
         if self.state == .writing || self.state == .stopping {
             self.drainPendingAudioBuffers()
-            self.updateAudioStopState(with: timelineEndTime)
+            if let reachedTime {
+                self.updateAudioStopState(with: reachedTime)
+            }
             self.maybeFinish()
         }
     }
@@ -626,6 +667,7 @@ final class VideoRecorder {
 
         let compressionProperties: [String: Any] = [
             AVVideoAverageBitRateKey: self.processor.video.bitrate,
+            AVVideoExpectedSourceFrameRateKey: self.processor.video.fps,
             AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
             AVVideoH264EntropyModeKey: AVVideoH264EntropyModeCABAC
         ]

@@ -146,11 +146,11 @@ extension CLHeading {
 extension DeviceLocationManager: CLLocationManagerDelegate {
     public func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         assert(self.queue.isCurrent())
-
+        
         if var location = locations.first {
-            let lux = LuxSettings.current
-            if lux.spoofLocationEnabled && (lux.spoofLatitude != 0 || lux.spoofLongitude != 0) {
-                location = CLLocation(latitude: lux.spoofLatitude, longitude: lux.spoofLongitude)
+            // LuxGram: the place chosen in its settings instead of the real one.
+            if let other = LuxSettings.current.otherCoordinate {
+                location = CLLocation(latitude: other.latitude, longitude: other.longitude)
             }
             if self.currentTopMode != nil {
                 self.currentLocation = location

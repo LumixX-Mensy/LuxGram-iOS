@@ -578,6 +578,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
     private enum CredibilityIcon: Equatable {
         case none
         case premium
+        case lux
         case verified
         case fake
         case scam
@@ -724,6 +725,9 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 credibilityIcon = .premium
             } else {
                 credibilityIcon = .none
+            }
+            if (peer.id != self.context.account.peerId || self.isSettings || self.isMyProfile) && !peer.isFake && !peer.isScam && LuxBadge.isShown(peer) {
+                credibilityIcon = .lux
             }
             if peer.isVerified {
                 credibilityIcon = .verified
@@ -1015,6 +1019,10 @@ final class PeerInfoHeaderNode: ASDisplayNode {
                 emojiRegularStatusContent = .premium(color: navigationContentsAccentColor)
                 emojiExpandedStatusContent = .premium(color: navigationContentsAccentColor)
                 emojiStatusSize = CGSize(width: 30.0, height: 30.0)
+            case .lux:
+                emojiRegularStatusContent = .image(image: luxBadgeImage, tintColor: nil)
+                emojiExpandedStatusContent = .image(image: luxBadgeImage, tintColor: nil)
+                emojiStatusSize = CGSize(width: 30.0, height: 30.0)
             case .verified:
                 emojiRegularStatusContent = .verified(fillColor: presentationData.theme.list.itemCheckColors.fillColor, foregroundColor: presentationData.theme.list.itemCheckColors.foregroundColor, sizeType: .large)
                 emojiExpandedStatusContent = .verified(fillColor: navigationContentsAccentColor, foregroundColor: .clear, sizeType: .large)
@@ -1270,7 +1278,7 @@ final class PeerInfoHeaderNode: ASDisplayNode {
         var panelSubtitleString: (text: String, attributes: MultiScaleTextState.Attributes)?
         let usernameString: (text: String, attributes: MultiScaleTextState.Attributes)
         if let peer = peer {
-            isPremium = peer.isPremium
+            isPremium = peer.isPremium || LuxBadge.isShown(peer)
             isVerified = peer.isVerified
             isFake = peer.isFake || peer.isScam
         }
@@ -1455,6 +1463,8 @@ final class PeerInfoHeaderNode: ASDisplayNode {
             titleAccessibilityText += ", \(presentationData.strings.Message_FakeAccount)"
         case .scam:
             titleAccessibilityText += ", \(presentationData.strings.Message_ScamAccount)"
+        case .lux:
+            titleAccessibilityText += ", LuxGram"
         case .none, .emojiStatus:
             break
         }

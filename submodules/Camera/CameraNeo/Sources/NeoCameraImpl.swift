@@ -153,6 +153,9 @@ public final class NeoCameraImpl: CameraImpl {
     }
 
     public func isDualCameraSupported(forRoundVideo: Bool) -> Bool {
+        if forRoundVideo && LuxRoundVideo.current.with({ $0 }).needsWholeCamera {
+            return false
+        }
         return supportsDualCameraCapture(forRoundVideo: forRoundVideo, mode: self.roundVideoMode)
     }
 

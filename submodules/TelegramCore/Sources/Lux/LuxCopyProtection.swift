@@ -12,10 +12,10 @@ public extension CachedUserData {
     }
 }
 
-/// Whether a forward of `message` has to go out as a new message: the server no longer has it, or LuxGram allows
+/// Whether a forward of `message` has to go out as a new message: the server no longer has it or its media, or LuxGram allows
 /// copying and the server would refuse the forward because the chat or the author forbade it.
 func luxForwardsAsCopy(transaction: Transaction, message: Message) -> Bool {
-    if message.luxDeletedDate != nil {
+    if message.luxDeletedDate != nil || message.luxBurntDate != nil {
         return true
     }
     guard LuxSettings.current.allowCopying else {

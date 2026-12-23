@@ -837,18 +837,7 @@ public final class CallListController: TelegramBaseController {
                 self.callPressed()
             })
         })))
-        items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Calls_HideCallsTab, icon: { theme in
-            return generateTintedImage(image: UIImage(bundleImageName: "Peer Info/HideIcon"), color: theme.contextMenu.primaryColor)
-        }, action: { [weak self] c, f in
-            c?.dismiss(completion: { [weak self] in
-                guard let self else {
-                    return
-                }
-                let _ = updateCallListSettingsInteractively(accountManager: self.context.sharedContext.accountManager, {
-                    $0.withUpdatedShowTab(false)
-                }).start()
-            })
-        })))
+        items.append(contentsOf: luxTabMenuItems(strings: self.presentationData.strings, tab: .calls))
         
         let controller = makeContextController(presentationData: self.presentationData, source: .reference(CallListTabBarContextReferenceContentSource(controller: self, sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
         self.context.sharedContext.mainWindow?.presentInGlobalOverlay(controller)

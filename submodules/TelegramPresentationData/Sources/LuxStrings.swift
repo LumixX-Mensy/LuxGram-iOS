@@ -5,6 +5,32 @@ public func luxString(_ strings: PresentationStrings, en: String, ru: String) ->
     return strings.baseLanguageCode.lowercased().hasPrefix("ru") ? ru : en
 }
 
+/// Who can speak in voice and video messages, see `LuxSettings.voice`. Zero is the user's own voice.
+public let luxVoices: [Int32] = [0, 1, 2, 3, 4, 5]
+
+public func luxVoiceName(_ voice: Int32, strings: PresentationStrings) -> String {
+    switch voice {
+    case 1:
+        return luxString(strings, en: "Child", ru: "Ребёнок")
+    case 2:
+        return luxString(strings, en: "Girl", ru: "Девушка")
+    case 3:
+        return luxString(strings, en: "Man", ru: "Мужчина")
+    case 4:
+        return luxString(strings, en: "Rough man", ru: "Грубый мужчина")
+    case 5:
+        return luxString(strings, en: "Demon", ru: "Демон")
+    default:
+        return luxString(strings, en: "My own voice", ru: "Свой голос")
+    }
+}
+
+/// What the button of the voices says.
+public func luxVoiceButtonLabel(_ voice: Int32, strings: PresentationStrings) -> String {
+    let title = luxString(strings, en: "Change my voice", ru: "Подменить голос")
+    return voice == 0 ? title : "\(title): \(luxVoiceName(voice, strings: strings))"
+}
+
 /// The items of the menu of a message that can be hidden, in the order they have there.
 public enum LuxMenuItem: String, CaseIterable {
     case reply

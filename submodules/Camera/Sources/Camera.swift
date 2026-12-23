@@ -96,6 +96,8 @@ public protocol CameraProtocol: AnyObject {
     func startRecording() -> Signal<CameraRecordingData, CameraRecordingError>
     func startRecording(captureMode: CameraCaptureMode) -> Signal<CameraRecordingData, CameraRecordingError>
     func stopRecording() -> Signal<VideoCaptureResult, NoError>
+    /// Throws the recording of a video message away. Once the signal gives its value, the next one can begin.
+    func cancelRecording() -> Signal<Void, NoError>
 
     func focus(at point: CGPoint, autoFocus: Bool)
     func setFps(_ fps: Double)
@@ -130,6 +132,10 @@ public extension CameraProtocol {
 
     func focus(at point: CGPoint) {
         self.focus(at: point, autoFocus: true)
+    }
+
+    func cancelRecording() -> Signal<Void, NoError> {
+        return .single(Void())
     }
 }
 

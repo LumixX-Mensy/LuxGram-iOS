@@ -4925,6 +4925,9 @@ class ChatControllerNode: ASDisplayNode, ASScrollViewDelegate {
     }
     
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if let cover = self.controller?.luxCover {
+            return cover.hitTest(self.view.convert(point, to: cover), with: event)
+        }
         switch self.chatPresentationInterfaceState.mode {
         case .standard(.previewing):
             if let subject = self.controller?.subject, case let .messageOptions(_, _, info) = subject, case .reply = info {

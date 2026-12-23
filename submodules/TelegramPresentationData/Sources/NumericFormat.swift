@@ -3,6 +3,9 @@ import PresentationStrings
 import TelegramCore
 
 public func compactNumericCountString(_ count: Int, decimalSeparator: String = ".", showDecimalPart: Bool = true) -> String {
+    if LuxSettings.current.exactNumbers {
+        return presentationStringsFormattedNumber(Int64(count), "\u{00a0}")
+    }
     if count >= 1000 * 1000 {
         let remainder = (count % (1000 * 1000)) / (1000 * 100)
         if remainder != 0 && showDecimalPart {

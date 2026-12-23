@@ -20,6 +20,12 @@ import GlobalControlPanelsContext
 
 // The root's folders (reference 6.3 and 8): the tabs in the header, their data (`ChatListControllerImpl.reloadFilters`,
 // CLC:3913-4037) and switching (`selectTab`, CLC:4052-4100; `navigateToFolder`, CLC:4166-4200).
+/// Without the bar of folders all chats are the only ones that can be reached, so they are never hidden then.
+private func luxHidesAllChats() -> Bool {
+    let settings = LuxSettings.current
+    return settings.noAllChats && !settings.noTabsBar
+}
+
 extension ChatListV2Screen {
     /// The folders' subscription: the tabs, the pages' order and definitions, the premium limit.
     func reloadFolders() -> Disposable {
@@ -40,12 +46,18 @@ extension ChatListV2Screen {
                 return (count, items)
             }
         }
+        let luxTabs: Signal<[Bool], NoError> = LuxSettingsStore.shared.signal
+        |> map { settings -> [Bool] in
+            return [settings.noAllChats, settings.noTabCounters, settings.noTabsBar]
+        }
+        |> distinctUntilChanged
         return (combineLatest(queue: .mainQueue(),
             filterItems,
             self.context.engine.data.subscribe(TelegramEngine.EngineData.Item.Peer.Peer(id: accountPeerId)),
-            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false))
+            self.context.engine.data.get(TelegramEngine.EngineData.Item.Configuration.UserLimits(isPremium: false)),
+            luxTabs
         )
-        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, accountPeer, limits in
+        |> deliverOnMainQueue).startStrict(next: { [weak self] countAndFilterItems, accountPeer, limits, _ in
             guard let self else {
                 return
             }
@@ -73,7 +85,8 @@ extension ChatListV2Screen {
             }
             let order = chatListV2FolderOrder(items: items, isPremium: isPremium)
             let first: ChatListV2FolderId
-            switch countAndFilterItems.1.first?.0 ?? .allChats {
+            // LuxGram: without the tab of all chats the first folder of the user is the first one shown.
+            switch (countAndFilterItems.1.first(where: { !luxHidesAllChats() || $0.0 != .allChats }) ?? countAndFilterItems.1.first)?.0 ?? .allChats {
             case .allChats:
                 first = .all
             case let .filter(id, _, _, _):
@@ -83,7 +96,7 @@ extension ChatListV2Screen {
             let wasInitialized = self.shared.folders != nil
             let selected = chatListV2ResolvedFolderSelection(selected: wasInitialized ? self.shared.selectedFolder : nil, previousOrder: previousOrder, order: order, first: first)
             let selectionChanged = selected != self.shared.selectedFolder
-            let filtersLimit = (isPremium == false && !LuxSettings.current.bypassFolderLimit) ? limits.maxFoldersCount : nil
+            let filtersLimit = isPremium == false && !LuxSettings.current.moreFolders ? limits.maxFoldersCount : nil
             let folders = ChatListV2FolderState(order: order, filters: filters, tabEntries: tabEntries, limit: filtersLimit)
 
             if selectionChanged && wasInitialized {
@@ -224,7 +237,7 @@ extension ChatListV2Screen {
             )
         }
 
-        guard let folders = self.shared.folders, folders.tabEntries.count > 1 else {
+        guard let folders = self.shared.folders, folders.tabEntries.count > 1, !LuxSettings.current.noTabsBar || self.isReorderingFolders else {
             if panels.isEmpty {
                 return nil
             }
@@ -243,10 +256,14 @@ extension ChatListV2Screen {
         }
         let isEditing = self.isReorderingFolders || (self.shared.currentPageData.interactionHost.currentState.editing && !self.didBeginSelectingChatsWhileEditing)
 
+        // The tab of all chats is there while it is the one shown, or while the tabs are being moved.
+        let luxHidesAll = luxHidesAllChats() && !isEditing && self.shared.selectedFolder != .all
+        let luxShowsCounters = !LuxSettings.current.noTabCounters
+
         let tabs = AnyComponent(HorizontalTabsComponent(
             context: self.context,
             theme: presentationData.theme,
-            tabs: folders.tabEntries.map { entry -> HorizontalTabsComponent.Tab in
+            tabs: folders.tabEntries.filter({ !luxHidesAll || $0.id != .all }).map { entry -> HorizontalTabsComponent.Tab in
                 let id: HorizontalTabsComponent.Tab.Id
                 let title: HorizontalTabsComponent.Tab.Title
                 var badge: HorizontalTabsComponent.Tab.Badge?
@@ -260,7 +277,7 @@ extension ChatListV2Screen {
                 case let .filter(idValue, text, unread):
                     id = AnyHashable(idValue)
                     title = HorizontalTabsComponent.Tab.Title(text: text.text, entities: text.entities, enableAnimations: text.enableAnimations)
-                    if unread.value != 0 {
+                    if unread.value != 0 && luxShowsCounters {
                         badge = HorizontalTabsComponent.Tab.Badge(title: "\(unread.value)", isAccent: unread.hasUnmuted)
                         accessibilityValue = presentationData.strings.VoiceOver_Chat_UnreadMessages(Int32(clamping: unread.value))
                     }

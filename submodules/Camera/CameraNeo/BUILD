@@ -60,6 +60,7 @@ swift_library(
         "//submodules/SSignalKit/SwiftSignalKit:SwiftSignalKit",
         "//submodules/Utils/DeviceModel",
         "//submodules/LottieBinding:LottieBinding",
+        "//submodules/LuxVoice",
     ],
     visibility = [
         "//visibility:public",

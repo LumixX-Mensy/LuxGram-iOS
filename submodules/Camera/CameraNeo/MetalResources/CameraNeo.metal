@@ -152,9 +152,12 @@ kernel void convertNV12(
         result = mix(primaryRgb, secondaryRgb, saturate(uniforms.blend.x));
     }
 
-    float radius = min(outputSize.x, outputSize.y) * 0.5 + 2.0;
-    float circleMask = 1.0 - smoothstep(radius - 0.5, radius + 0.5, distance(pixelCoordinate, outputSize * 0.5));
-    result = mix(float3(1.0), result, circleMask);
+    // A square keeps its corners.
+    if (uniforms.decoration.w < 0.5) {
+        float radius = min(outputSize.x, outputSize.y) * 0.5 + 2.0;
+        float circleMask = 1.0 - smoothstep(radius - 0.5, radius + 0.5, distance(pixelCoordinate, outputSize * 0.5));
+        result = mix(float3(1.0), result, circleMask);
+    }
 
     output.write(float4(result, 1.0), gid);
 }

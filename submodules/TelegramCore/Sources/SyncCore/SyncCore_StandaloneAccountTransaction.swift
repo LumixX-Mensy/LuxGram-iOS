@@ -294,6 +294,12 @@ public let telegramPostboxSeedConfiguration: SeedConfiguration = {
         messageCounterKeptOutVersion: { kinds, attributes, media in
             return messageCounterKeptOutVersion(kinds: kinds, attributes: attributes, media: media)
         },
+        luxMayLoseMedia: { attributes, media in
+            return luxMayLoseOnceMedia(attributes: attributes, media: media)
+        },
+        luxVersionWithMedia: { previousAttributes, previousMedia, attributes, media, tags, incoming in
+            return luxVersionWithOnceMedia(previousAttributes: previousAttributes, previousMedia: previousMedia, attributes: attributes, media: media, tags: tags, incoming: incoming)
+        },
         // Every cloud chat keeps a history anchor (the no-hidden-gap design, `State/HistoryAnchors.swift`).
         messageHistoryAnchoredNamespaces: [
             Namespaces.Peer.CloudUser: [Namespaces.Message.Cloud],

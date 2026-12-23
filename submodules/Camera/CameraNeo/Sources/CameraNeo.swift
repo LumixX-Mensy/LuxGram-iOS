@@ -476,6 +476,23 @@ final class CameraNeo: NSObject, CameraProtocol {
         |> take(1)
     }
 
+    func cancelRecording() -> Signal<Void, NoError> {
+        return Signal { [weak self] subscriber in
+            guard let self else {
+                subscriber.putNext(Void())
+                subscriber.putCompletion()
+                return EmptyDisposable
+            }
+            self.mediaQueue.async { [weak self] in
+                // Its completion frees the camera for the next recording.
+                self?.recorder?.cancel()
+                subscriber.putNext(Void())
+                subscriber.putCompletion()
+            }
+            return EmptyDisposable
+        }
+    }
+
     func focus(at point: CGPoint, autoFocus: Bool) {
         self.sessionQueue.async { [weak self] in
             guard let device = self?.activeDevice else {
@@ -682,7 +699,7 @@ final class CameraNeo: NSObject, CameraProtocol {
             return false
         }
         self.session.addInput(videoInput)
-        self.configureFrameRate(roundVideoCaptureFrameRate, device: device, input: videoInput)
+        self.configureFrameRate(luxFrameRate(of: device, video: LuxRoundVideo.current.with { $0 }), device: device, input: videoInput)
 
         if addOutput {
             guard let output = self.makeVideoOutput(), self.session.canAddOutput(output) else {
@@ -873,6 +890,10 @@ final class CameraNeo: NSObject, CameraProtocol {
     }
 
     private func configureCaptureFormat(device: AVCaptureDevice) -> Bool {
+        let luxVideo = LuxRoundVideo.current.with { $0 }
+        if !self.useMultiCam && luxVideo.needsWholeCamera, let format = luxCaptureFormat(for: device, video: luxVideo) {
+            return self.applyCaptureFormat(format, device: device)
+        }
         guard let selectedFormat = roundVideoCaptureFormat(for: device, requiresMultiCam: self.useMultiCam, mode: self.roundVideoMode) else {
             return false
         }
@@ -959,7 +980,7 @@ final class CameraNeo: NSObject, CameraProtocol {
             guard let connection = output?.connection(with: .video), let device else {
                 continue
             }
-            let supportsStandard = connection.isVideoStabilizationSupported && device.activeFormat.isVideoStabilizationModeSupported(.standard)
+            let supportsStandard = LuxRoundVideo.current.with({ $0 }).isSteady && connection.isVideoStabilizationSupported && device.activeFormat.isVideoStabilizationModeSupported(.standard)
             connection.preferredVideoStabilizationMode = supportsStandard ? .standard : .off
             if device === self.activeDevice {
                 let _ = LuxRoundVideo.isStabilized.swap(supportsStandard)
@@ -1047,7 +1068,7 @@ final class CameraNeo: NSObject, CameraProtocol {
         }
         self.hasTorchPromise.set(device.hasTorch && device.isTorchAvailable)
         self.isFlashActivePromise.set(device.torchMode == .on)
-        let _ = LuxRoundVideo.isStabilized.swap(device.activeFormat.isVideoStabilizationModeSupported(.standard))
+        let _ = LuxRoundVideo.isStabilized.swap(LuxRoundVideo.current.with({ $0 }).isSteady && device.activeFormat.isVideoStabilizationModeSupported(.standard))
     }
 
     private func updateZoom(_ value: @escaping (AVCaptureDevice) -> CGFloat) {

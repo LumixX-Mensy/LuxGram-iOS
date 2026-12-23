@@ -76,6 +76,12 @@ public final class SeedConfiguration {
     /// stored of a copy whose kinds a pending read keeps out, so the UI shows it read and a later rewrite of it counts
     /// nothing again.
     public let messageCounterKeptOutVersion: (MessageCounterKind, [MessageAttribute], [Media]) -> ([MessageAttribute], [Media])
+    /// LuxGram: whether a newer version of a stored message, given its attributes and media, may come without the media the
+    /// stored one has. Only then the stored version is read for `luxVersionWithMedia`.
+    public let luxMayLoseMedia: ([MessageAttribute], [Media]) -> Bool
+    /// LuxGram: what to store in place of a newer version that lost its media, nil to store it as it is. Gets the stored
+    /// attributes and media, then the newer attributes, media and tags, and whether the message is incoming.
+    public let luxVersionWithMedia: ([MessageAttribute], [Media], [MessageAttribute], [Media], MessageTags, Bool) -> (attributes: [MessageAttribute], media: [Media], tags: MessageTags)?
     /// The chats that keep a history anchor (`MessageHistoryAnchor`, the no-hidden-gap design), by peer namespace, and
     /// the message namespaces each keeps one in.
     public let messageHistoryAnchoredNamespaces: [PeerId.Namespace: Set<MessageId.Namespace>]
@@ -121,6 +127,8 @@ public final class SeedConfiguration {
         messageCounterKeptKinds: @escaping (PeerId, Peer?, Int64?) -> MessageCounterKind = { _, _, _ in [.mention, .reaction, .pollVote] },
         messageCounterPendingReads: [PendingMessageActionType: MessageCounterKind] = [:],
         messageCounterKeptOutVersion: @escaping (MessageCounterKind, [MessageAttribute], [Media]) -> ([MessageAttribute], [Media]) = { _, attributes, media in (attributes, media) },
+        luxMayLoseMedia: @escaping ([MessageAttribute], [Media]) -> Bool = { _, _ in false },
+        luxVersionWithMedia: @escaping ([MessageAttribute], [Media], [MessageAttribute], [Media], MessageTags, Bool) -> (attributes: [MessageAttribute], media: [Media], tags: MessageTags)? = { _, _, _, _, _, _ in nil },
         messageHistoryAnchoredNamespaces: [PeerId.Namespace: Set<MessageId.Namespace>] = [:],
         initialMessageHistoryAnchor: @escaping (Transaction, PeerId, MessageId.Namespace) -> MessageHistoryAnchor = { _, _, _ in .none },
         storedMessageHistoryAnchor: @escaping (Transaction, PeerId, MessageId.Namespace, MessageHistoryAnchor) -> MessageHistoryAnchor = { _, _, _, anchor in anchor }
@@ -155,6 +163,8 @@ public final class SeedConfiguration {
         self.messageCounterKeptKinds = messageCounterKeptKinds
         self.messageCounterPendingReads = messageCounterPendingReads
         self.messageCounterKeptOutVersion = messageCounterKeptOutVersion
+        self.luxMayLoseMedia = luxMayLoseMedia
+        self.luxVersionWithMedia = luxVersionWithMedia
         self.messageHistoryAnchoredNamespaces = messageHistoryAnchoredNamespaces
         self.initialMessageHistoryAnchor = initialMessageHistoryAnchor
         self.storedMessageHistoryAnchor = storedMessageHistoryAnchor

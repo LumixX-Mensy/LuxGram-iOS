@@ -154,6 +154,8 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
     private var buttonNode: SolidRoundedButtonNode?
     private var buttonIconNode: ASImageNode?
     private let buttonPanel = ComponentView<Empty>()
+    /// Some seconds back and forward, in glass circles on both sides of the central buttons.
+    private var luxSkipButtons: [Bool: ComponentView<Empty>] = [:]
     
     private var textSelectionNode: TextSelectionNode?
     
@@ -315,6 +317,93 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
             transition.updateAlpha(node: self.forwardButton, alpha: alpha)
             self.backwardButton.isUserInteractionEnabled = self.hasSeekControls
             self.forwardButton.isUserInteractionEnabled = self.hasSeekControls
+            if self.hasSeekControls != oldValue {
+                self.requestLayout?(.animated(duration: 0.2, curve: .easeInOut))
+            }
+        }
+    }
+    
+    /// Between the outer and the central buttons, close to the latter.
+    private func luxUpdateSkipButtons(panelView: GlassControlPanelComponent.View, panelSize: CGSize, transition: ContainedViewLayoutTransition) {
+        guard self.hasSeekControls, !self.isAd else {
+            for (_, button) in self.luxSkipButtons {
+                if let view = button.view {
+                    ComponentTransition(transition).setAlpha(view: view, alpha: 0.0)
+                    view.isUserInteractionEnabled = false
+                }
+            }
+            return
+        }
+        // Where the panel puts them: a group that has just appeared is still small, its bounds are right.
+        func edges(_ view: UIView?) -> (left: CGFloat, right: CGFloat)? {
+            guard let view else {
+                return nil
+            }
+            return (view.center.x - view.bounds.width * 0.5, view.center.x + view.bounds.width * 0.5)
+        }
+        let side = panelSize.height
+        let spacing: CGFloat = 8.0
+        let center = edges(panelView.centerItemView) ?? (floor(panelSize.width * 0.5) - spacing * 0.5, floor(panelSize.width * 0.5) + spacing * 0.5)
+        let limits = (left: edges(panelView.leftItemView)?.right ?? 0.0, right: edges(panelView.rightItemView)?.left ?? panelSize.width)
+        for isForward in [false, true] {
+            let available = isForward ? limits.right - center.right : center.left - limits.left
+            let gap = max(0.0, min(spacing, (available - side) * 0.5))
+            let x = isForward ? center.right + gap : center.left - gap - side
+            
+            let button: ComponentView<Empty>
+            var buttonTransition = ComponentTransition(transition)
+            if let current = self.luxSkipButtons[isForward] {
+                button = current
+            } else {
+                button = ComponentView()
+                self.luxSkipButtons[isForward] = button
+                buttonTransition = .immediate
+            }
+            let id = AnyHashable(isForward ? "luxForward" : "luxBackward")
+            let _ = button.update(
+                transition: buttonTransition,
+                component: AnyComponent(GlassControlGroupComponent(
+                    theme: defaultDarkColorPresentationTheme,
+                    preferClearGlass: false,
+                    background: .panel,
+                    items: [GlassControlGroupComponent.Item(
+                        id: id,
+                        content: .customIcon(id: id, component: AnyComponent(LuxSkipIconComponent(
+                            seconds: Int(LuxSettings.current.seekSeconds),
+                            isForward: isForward
+                        )), insets: .zero),
+                        action: { [weak self] in
+                            guard let self else {
+                                return
+                            }
+                            if isForward {
+                                self.forwardButtonPressed()
+                            } else {
+                                self.backwardButtonPressed()
+                            }
+                            if let groupView = self.luxSkipButtons[isForward]?.view as? GlassControlGroupComponent.View {
+                                LuxSkipIconComponent.View.turn(in: groupView)
+                            }
+                        },
+                        accessibilityLabel: isForward ? self.strings.VoiceOver_Gallery_SeekForward : self.strings.VoiceOver_Gallery_SeekBackward
+                    )],
+                    minWidth: side
+                )),
+                environment: {},
+                containerSize: CGSize(width: side, height: side)
+            )
+            if let view = button.view {
+                if view.superview == nil {
+                    view.alpha = 0.0
+                    panelView.glassContentView.addSubview(view)
+                    let gestureRecognizer = UILongPressGestureRecognizer(target: self, action: isForward ? #selector(self.seekForwardLongPress(_:)) : #selector(self.seekBackwardLongPress(_:)))
+                    gestureRecognizer.minimumPressDuration = 0.3
+                    view.addGestureRecognizer(gestureRecognizer)
+                }
+                view.isUserInteractionEnabled = true
+                buttonTransition.setFrame(view: view, frame: CGRect(origin: CGPoint(x: x, y: 0.0), size: CGSize(width: side, height: side)))
+                ComponentTransition(transition).setAlpha(view: view, alpha: 1.0)
+            }
         }
     }
     
@@ -1533,6 +1622,9 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
                 self.contentNode.view.addSubview(buttonPanelView)
             }
             ComponentTransition(transition).setFrame(view: buttonPanelView, frame: buttonPanelFrame)
+            if let buttonPanelView = buttonPanelView as? GlassControlPanelComponent.View {
+                self.luxUpdateSkipButtons(panelView: buttonPanelView, panelSize: buttonPanelSize, transition: transition)
+            }
         }
 
         if let image = self.backwardButton.backgroundIconNode.image {
@@ -2332,13 +2424,13 @@ final class ChatItemGalleryFooterContentNode: GalleryFooterContentNode, ASScroll
     
     @objc func backwardButtonPressed() {
         self.interacting?(true)
-        self.seekBackward?(15.0)
+        self.seekBackward?(LuxSettings.current.seekSeconds)
         self.interacting?(false)
     }
     
     @objc func forwardButtonPressed() {
         self.interacting?(true)
-        self.seekForward?(15.0)
+        self.seekForward?(LuxSettings.current.seekSeconds)
         self.interacting?(false)
     }
     
@@ -2518,6 +2610,86 @@ private final class PlaybackButtonNode: HighlightTrackingButtonNode {
         let size = self.bounds.size
         let textSize = self.textNode.updateLayout(size)
         self.textNode.frame = CGRect(origin: CGPoint(x: floorToScreenPixels((size.width - textSize.width) / 2.0), y: floorToScreenPixels((size.height - textSize.height) / 2.0) + UIScreenPixel), size: textSize)
+    }
+}
+
+/// An arrow around the number of seconds, it gives a little turn when it is pressed.
+private final class LuxSkipIconComponent: Component {
+    let seconds: Int
+    let isForward: Bool
+    
+    init(seconds: Int, isForward: Bool) {
+        self.seconds = seconds
+        self.isForward = isForward
+    }
+    
+    static func ==(lhs: LuxSkipIconComponent, rhs: LuxSkipIconComponent) -> Bool {
+        return lhs.seconds == rhs.seconds && lhs.isForward == rhs.isForward
+    }
+    
+    final class View: UIView {
+        private let arrowView = UIImageView()
+        private let label = UILabel()
+        private var isForward = false
+        
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            
+            self.isUserInteractionEnabled = false
+            self.label.textAlignment = .center
+            self.label.textColor = .white
+            self.addSubview(self.arrowView)
+            self.addSubview(self.label)
+        }
+        
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+        
+        static func turn(in view: UIView) {
+            if let iconView = view as? View {
+                iconView.turn()
+            } else {
+                for subview in view.subviews {
+                    self.turn(in: subview)
+                }
+            }
+        }
+        
+        private func turn() {
+            let angle: CGFloat = self.isForward ? 0.9 : -0.9
+            self.arrowView.layer.removeAnimation(forKey: "luxTurn")
+            let animation = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+            animation.values = [0.0, angle, 0.0]
+            animation.keyTimes = [0.0, 0.35, 1.0]
+            animation.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeInEaseOut)]
+            animation.duration = 0.32
+            self.arrowView.layer.add(animation, forKey: "luxTurn")
+        }
+        
+        func update(component: LuxSkipIconComponent, availableSize: CGSize) -> CGSize {
+            self.isForward = component.isForward
+            let size = CGSize(width: 44.0, height: 44.0)
+            if self.arrowView.image == nil {
+                self.arrowView.image = component.isForward ? forwardImage : backwardImage
+            }
+            if let image = self.arrowView.image {
+                self.arrowView.bounds = CGRect(origin: CGPoint(), size: image.size)
+                self.arrowView.center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
+            }
+            self.label.font = Font.with(size: 11.0, design: .round, weight: .semibold, traits: [])
+            self.label.text = "\(component.seconds)"
+            self.label.frame = CGRect(origin: CGPoint(x: 0.0, y: UIScreenPixel), size: size)
+            return size
+        }
+    }
+    
+    func makeView() -> View {
+        return View(frame: CGRect())
+    }
+    
+    func update(view: View, availableSize: CGSize, state: EmptyComponentState, environment: Environment<Empty>, transition: ComponentTransition) -> CGSize {
+        return view.update(component: self, availableSize: availableSize)
     }
 }
 

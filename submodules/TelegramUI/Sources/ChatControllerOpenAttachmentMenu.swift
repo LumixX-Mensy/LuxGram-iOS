@@ -528,6 +528,7 @@ extension ChatControllerImpl {
                         }
                         strongSelf.presentMediaPicker(saveEditedPhotos: dataSettings.storeEditedPhotos, bannedSendPhotos: bannedSendPhotos, bannedSendVideos: bannedSendVideos, enableMultiselection: enableMultiselection, isEditingMessage: isEditingMessage, mainButton: editCurrentMediaButton, present: { controller, mediaPickerContext in
                             let _ = currentMediaController.swap(controller)
+                            controller.luxSendsOriginal = !isEditingMessage && bannedSendFiles == nil
                             if !inputText.string.isEmpty {
                                 mediaPickerContext?.setCaption(inputText)
                             }

@@ -420,7 +420,7 @@ final class RoundVideoFrameProcessor {
             secondaryOffset: secondaryConversion.offset,
             secondarySource: Self.sourceDescription(for: effectiveSecondary, texture: secondaryY),
             blend: SIMD4<Float>(max(0.0, min(1.0, mixFactor)), secondary == nil ? 0.0 : 1.0, 0.0, 0.0),
-            decoration: SIMD4<Float>(0.0, 0.0, 0.0, 0.0)
+            decoration: SIMD4<Float>(0.0, 0.0, 0.0, self.video.isSquare ? 1.0 : 0.0)
         )
 
         if let decoration = self.decoration {

@@ -32,7 +32,7 @@ import ChatSendMessageActionUI
 import ChatControllerInteraction
 import LottieComponent
 import GlassBackgroundComponent
-import AVFoundation
+import LuxVoiceMenu
 
 private func storeUneditedVideoMessage(
     path: String,
@@ -131,6 +131,7 @@ enum CameraScreenTransition {
 }
 
 private let viewOnceButtonTag = GenericComponentViewTag()
+private let luxVoiceButtonTag = GenericComponentViewTag()
 
 private final class VideoMessageCameraScreenComponent: CombinedComponent {
     typealias EnvironmentType = ViewControllerComponentContainer.Environment
@@ -334,6 +335,82 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             controller.updateCameraState({ $0.updatedIsViewOnceEnabled(!$0.isViewOnceEnabled) }, transition: .easeInOut(duration: 0.2))
         }
         
+        /// The voices to choose from, over their button.
+        func chooseVoice() {
+            guard let controller = self.getController(), let sourceView = controller.node.componentHost.findTaggedView(tag: luxVoiceButtonTag) else {
+                return
+            }
+            controller.node.dismissAllTooltips()
+            let presentationData = self.context.sharedContext.currentPresentationData.with { $0 }
+            controller.presentInGlobalOverlay(luxVoiceMenu(presentationData: presentationData, sourceView: sourceView, selected: Int32(LuxRoundVideo.current.with { $0 }.voice), action: { [weak self] voice in
+                self?.changeVoice(voice)
+            }))
+        }
+        
+        /// What is recorded already keeps its voice, so with another one the video message begins again.
+        private func changeVoice(_ voice: Int32) {
+            guard let controller = self.getController(), Int(voice) != LuxRoundVideo.current.with({ $0 }).voice else {
+                return
+            }
+            if case .none = controller.cameraState.recording {
+                if controller.node.results.isEmpty {
+                    self.setVoice(voice)
+                    controller.node.requestUpdateLayout(transition: .immediate)
+                }
+                return
+            }
+            if controller.cameraState.duration < 3.0 {
+                self.restartVideoRecording(voice: voice)
+                return
+            }
+            let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
+            self.present(textAlertController(
+                context: self.context,
+                title: luxString(strings, en: "Start the video again?", ru: "Начать кружок заново?"),
+                text: luxString(strings, en: "Its beginning is already recorded with the voice before. For the other voice the video has to begin again.", ru: "Начало уже записано с прежним голосом. С другим голосом кружок придётся начать сначала."),
+                actions: [
+                    TextAlertAction(type: .genericAction, title: strings.Common_Cancel, action: {}),
+                    TextAlertAction(type: .defaultAction, title: luxString(strings, en: "Start again", ru: "Начать заново"), action: { [weak self] in
+                        self?.restartVideoRecording(voice: voice)
+                    })
+                ]
+            ))
+        }
+        
+        private func setVoice(_ voice: Int32) {
+            LuxSettingsStore.shared.update({ settings in
+                var settings = settings
+                settings.voice = voice
+                return settings
+            })
+            let _ = LuxRoundVideo.current.modify({ $0.withVoice(Int(voice)) })
+        }
+        
+        private func restartVideoRecording(voice: Int32) {
+            guard let controller = self.getController(), let camera = controller.camera, !controller.didSend, !controller.waitingForNextResult else {
+                return
+            }
+            if case .none = controller.cameraState.recording {
+                return
+            }
+            self.setVoice(voice)
+            self.stopRecordingStartWatchdog()
+            self.recordingSegmentId += 1
+            let recordingSegmentId = self.recordingSegmentId
+            // Until the new recording has written something, there is nothing to send.
+            controller.isAwaitingFirstRecordedFrame = true
+            controller.node.forgetRecordedSegments()
+            controller.updateCameraState({ $0.updatedDuration(0.0) }, transition: .immediate)
+            self.resultDisposable.set((camera.cancelRecording()
+            |> deliverOnMainQueue).startStrict(next: { [weak self] _ in
+                guard let self, self.recordingSegmentId == recordingSegmentId, let controller = self.getController() else {
+                    return
+                }
+                controller.recordingStartTime = CACurrentMediaTime()
+                self.startVideoRecording(pressing: false, isRestart: true)
+            }))
+        }
+        
         private var lastFlipTimestamp: Double?
         func togglePosition() {
             guard let controller = self.getController(), let camera = controller.camera else {
@@ -437,16 +514,17 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             }
         }
         
-        func startVideoRecording(pressing: Bool) {
+        func startVideoRecording(pressing: Bool, isRestart: Bool = false) {
             guard let controller = self.getController(), let camera = controller.camera else {
                 return
             }
-            guard case .none = controller.cameraState.recording else {
+            if case .none = controller.cameraState.recording {
+            } else if !isRestart {
                 return
             }
             
             let currentTimestamp = CACurrentMediaTime()
-            if let lastActionTimestamp = controller.lastActionTimestamp, currentTimestamp - lastActionTimestamp < 0.5 {
+            if !isRestart, let lastActionTimestamp = controller.lastActionTimestamp, currentTimestamp - lastActionTimestamp < 0.5 {
                 return
             }
             controller.lastActionTimestamp = currentTimestamp
@@ -640,6 +718,7 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
         let flashButton = Child(CameraButton.self)
         
         let viewOnceButton = Child(PlainButtonComponent.self)
+        let luxVoiceButton = Child(PlainButtonComponent.self)
         let recordMoreButton = Child(PlainButtonComponent.self)
         
         let muteIcon = Child(ZStack<Empty>.self)
@@ -856,6 +935,17 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                 }
             }
             
+            // Who speaks can be chosen while the message is recorded, not once it is paused: all of it has one voice.
+            var showLuxVoice = false
+            if !component.isPreviewing {
+                if case .handsFree = component.cameraState.recording {
+                    showLuxVoice = true
+                } else if let controller = component.getController(), controller.scheduledLock {
+                    showLuxVoice = true
+                }
+            }
+            let luxVoiceOffset = showViewOnce ? viewOnceOffset + 52.0 : viewOnceOffset
+            
             // The view-once and record-more buttons (40pt circles) share one column, which keeps clear of a corner
             // block that reaches either of them.
             let trailingButtonSize: CGFloat = 40.0
@@ -866,6 +956,10 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
             if showRecordMore {
                 let recordMoreRows: (minY: CGFloat, maxY: CGFloat) = (availableSize.height - 22.0 - trailingButtonSize, availableSize.height - 22.0)
                 trailingColumnRows = trailingColumnRows.map { (min($0.minY, recordMoreRows.minY), max($0.maxY, recordMoreRows.maxY)) } ?? recordMoreRows
+            }
+            if showLuxVoice {
+                let luxVoiceRows: (minY: CGFloat, maxY: CGFloat) = (availableSize.height - 8.0 - luxVoiceOffset - trailingButtonSize, availableSize.height - 8.0 - luxVoiceOffset)
+                trailingColumnRows = trailingColumnRows.map { (min($0.minY, luxVoiceRows.minY), max($0.maxY, luxVoiceRows.maxY)) } ?? luxVoiceRows
             }
             let trailingColumnInset = trailingColumnRows.map { videoMessageCameraTrailingControlInset(minY: $0.minY, maxY: $0.maxY, containerHeight: component.layoutHeight, safeInsets: component.safeInsets, reservedCorners: environment.reservedCorners) } ?? 0.0
             
@@ -910,6 +1004,51 @@ private final class VideoMessageCameraScreenComponent: CombinedComponent {
                 )
                 context.add(viewOnceButton
                     .position(CGPoint(x: availableSize.width - trailingColumnInset - viewOnceButton.size.width / 2.0 - sideInset, y: availableSize.height - viewOnceButton.size.height / 2.0 - 8.0 - viewOnceOffset))
+                    .appear(.default(scale: true, alpha: true))
+                    .disappear(.default(scale: true, alpha: true))
+                )
+            }
+            
+            if showLuxVoice {
+                let voice = Int32(LuxRoundVideo.current.with { $0 }.voice)
+                let luxVoiceButton = luxVoiceButton.update(
+                    component: PlainButtonComponent(
+                        content: AnyComponent(
+                            ZStack([
+                                AnyComponentWithIdentity(
+                                    id: "background",
+                                    component: AnyComponent(
+                                        GlassBackgroundComponent(
+                                            size: CGSize(width: 40.0, height: 40.0),
+                                            cornerRadius: 40.0 * 0.5,
+                                            isDark: environment.theme.overallDarkAppearance,
+                                            tintColor: .init(kind: .panel)
+                                        )
+                                    )
+                                ),
+                                AnyComponentWithIdentity(
+                                    id: "icon",
+                                    component: AnyComponent(
+                                        BundleIconComponent(
+                                            name: luxVoiceButtonIconName(voice),
+                                            tintColor: environment.theme.chat.inputPanel.panelControlColor
+                                        )
+                                    )
+                                )
+                            ])
+                        ),
+                        effectAlignment: .center,
+                        action: { [weak state] in
+                            state?.chooseVoice()
+                        },
+                        animateAlpha: false,
+                        tag: luxVoiceButtonTag
+                    ),
+                    availableSize: availableSize,
+                    transition: context.transition
+                )
+                context.add(luxVoiceButton
+                    .position(CGPoint(x: availableSize.width - trailingColumnInset - luxVoiceButton.size.width / 2.0 - sideInset, y: availableSize.height - luxVoiceButton.size.height / 2.0 - 8.0 - luxVoiceOffset))
                     .appear(.default(scale: true, alpha: true))
                     .disappear(.default(scale: true, alpha: true))
                 )
@@ -1008,7 +1147,7 @@ public class VideoMessageCameraScreen: ViewController {
         fileprivate let luxIsSquare: Bool
         private var luxInfoView: LuxRecordInfoView?
         private var luxExposureView: LuxExposureSlider?
-        private var luxGalleryButton: UIButton?
+        private var luxZoomView: LuxZoomSlider?
         private var luxRecordedSize = LuxRecordedSize()
         /// The segment that is recorded now: its file and how long it is.
         fileprivate var luxRecording: (path: String, seconds: Double)?
@@ -1057,7 +1196,7 @@ public class VideoMessageCameraScreen: ViewController {
         fileprivate let startRecording = ActionSlot<Void>()
         fileprivate let stopRecording = ActionSlot<Void>()
         fileprivate let cancelRecording = ActionSlot<Void>()
-        fileprivate let completion = ActionSlot<VideoMessageCameraScreen.CaptureResult>()
+        private let completion = ActionSlot<VideoMessageCameraScreen.CaptureResult>()
                 
         var cameraState: CameraState {
             didSet {
@@ -1092,8 +1231,9 @@ public class VideoMessageCameraScreen: ViewController {
             let mode: NeoCameraImpl.RoundVideoMode?
             switch useModernVideoMessagePipeline ? experimentalSettings.videoMessageCameraMode : .legacy {
             case .legacy:
-                // The older camera knows neither the chosen quality nor the exposure.
-                mode = .hdBilinear
+                // The older camera knows neither the chosen quality nor the exposure. A camera picture is larger than the
+                // video, and only the better way to make it smaller keeps thin lines clean.
+                mode = .hdLanczos
             case .vga:
                 mode = .vga
             case .hdBilinear:
@@ -1103,7 +1243,7 @@ public class VideoMessageCameraScreen: ViewController {
             }
             let luxSettings = LuxSettings.current
             let luxSide = luxSettings.roundVideoSide
-            let _ = LuxRoundVideo.current.swap(LuxRoundVideo(side: luxSide, bitrate: luxSettings.roundVideoBitrate(side: luxSide)))
+            let _ = LuxRoundVideo.current.swap(LuxRoundVideo(side: luxSide, bitrate: luxSettings.roundVideoBitrate(side: luxSide), voice: Int(luxSettings.voice), fps: luxSettings.roundVideoFps, isSquare: luxSettings.roundSquare, isSteady: luxSettings.roundSteady))
             self.luxIsSquare = luxSettings.roundSquare
             if let mode {
                 self.cameraImpl = NeoCameraImpl(roundVideoMode: mode, log: { message in
@@ -1132,7 +1272,7 @@ public class VideoMessageCameraScreen: ViewController {
             self.previewContainerView.addSubview(self.previewContainerContentView)
                         
             let isDualCameraEnabled = cameraImpl.isDualCameraSupported(forRoundVideo: true)
-            let isFrontPosition = "".isEmpty
+            let isFrontPosition = !luxSettings.roundRear
             
             self.mainPreviewView = cameraImpl.makeCameraSimplePreviewView(frame: .zero, main: true, roundVideo: true)
             self.additionalPreviewView = cameraImpl.makeCameraSimplePreviewView(frame: .zero, main: false, roundVideo: true)
@@ -1189,18 +1329,14 @@ public class VideoMessageCameraScreen: ViewController {
                 exposureView.setAccessibility(label: luxString(self.presentationData.strings, en: "Exposure", ru: "Выдержка"))
                 self.luxExposureView = exposureView
             }
-
-            if luxSettings.roundFromGallery {
-                let btn = UIButton(type: .system)
-                btn.setImage(UIImage(systemName: "photo.on.rectangle"), for: .normal)
-                btn.tintColor = .white
-                btn.backgroundColor = UIColor(white: 0, alpha: 0.4)
-                btn.layer.cornerRadius = 20
-                btn.addTarget(self, action: #selector(self.luxGalleryTapped), for: .touchUpInside)
-                self.luxGalleryButton = btn
-                self.containerView.addSubview(btn)
+            if luxSettings.roundZoom {
+                let zoomView = LuxZoomSlider(changed: { [weak self] zoom in
+                    self?.camera?.setZoomLevel(zoom - 1.0)
+                })
+                zoomView.setAccessibility(label: luxString(self.presentationData.strings, en: "Zoom", ru: "Приближение"))
+                self.luxZoomView = zoomView
             }
-
+            
             self.completion.connect { [weak self] result in
                 if let self {
                     self.addCaptureResult(result)
@@ -1251,6 +1387,10 @@ public class VideoMessageCameraScreen: ViewController {
             }
             let liveUploadInterface = LegacyLiveUploadInterface(context: self.context)
             Queue.mainQueue().after(1.5, {
+                // A recording that began again has another file.
+                guard FileManager.default.fileExists(atPath: filePath) else {
+                    return
+                }
                 liveUploadInterface.setup(withFileURL: URL(fileURLWithPath: filePath))
             })
             self.liveUploadInterface = liveUploadInterface
@@ -1295,11 +1435,17 @@ public class VideoMessageCameraScreen: ViewController {
                 }
                 let luxPositionChanged = self.cameraState.position != position
                 self.cameraState = self.cameraState.updatedPosition(position).updatedFlashMode(flashMode)
-                if luxPositionChanged, let exposureView = self.luxExposureView {
-                    // The other camera has an exposure of its own.
-                    Queue.mainQueue().after(0.4, { [weak self, weak exposureView] in
-                        if let exposureView {
-                            self?.camera?.setExposureTargetBias(exposureView.value)
+                if luxPositionChanged {
+                    // The other camera has an exposure and a zoom of its own.
+                    Queue.mainQueue().after(0.4, { [weak self] in
+                        guard let self else {
+                            return
+                        }
+                        if let exposureView = self.luxExposureView {
+                            self.camera?.setExposureTargetBias(exposureView.value)
+                        }
+                        if let zoomView = self.luxZoomView {
+                            self.camera?.setZoomLevel(zoomView.zoom - 1.0)
                         }
                     })
                 }
@@ -1338,10 +1484,10 @@ public class VideoMessageCameraScreen: ViewController {
                 if let pinchStartTimestamp, CACurrentMediaTime() - pinchStartTimestamp <= 0.5 {
                     return
                 }
-                self.camera?.rampZoom(1.0, rate: 8.0)
+                self.camera?.rampZoom(self.luxZoomView?.zoom ?? 1.0, rate: 8.0)
             case .cancelled:
                 self.pinchStartTimestamp = nil
-                self.camera?.rampZoom(1.0, rate: 8.0)
+                self.camera?.rampZoom(self.luxZoomView?.zoom ?? 1.0, rate: 8.0)
             case .failed:
                 self.pinchStartTimestamp = nil
             default:
@@ -1489,6 +1635,17 @@ public class VideoMessageCameraScreen: ViewController {
                     return PreviewState(composition: composition, trimRange: nil, isMuted: true)
                 }, transition: .spring(duration: 0.4))
             }
+        }
+        
+        /// The recording begins again: nothing recorded before gets into the message.
+        func forgetRecordedSegments() {
+            for case let .video(video) in self.results {
+                try? FileManager.default.removeItem(atPath: video.videoPath)
+            }
+            self.results.removeAll()
+            self.luxRecording = nil
+            self.liveUploadInterface = nil
+            self.currentLiveUploadData = nil
         }
         
         /// A segment that recorded nothing ends without a result (#256): the screen goes back to the segments recorded
@@ -1923,7 +2080,7 @@ public class VideoMessageCameraScreen: ViewController {
             }
         }
         
-        /// The line with the quality over the picture and the slider of the exposure under it, only while recording.
+        /// The line with the quality over the picture and the sliders of the exposure and the zoom under it, only while recording.
         private func updateLuxViews(previewFrame: CGRect, containerSize: CGSize, topInset: CGFloat, transition: ComponentTransition) {
             var isRecording = self.previewState == nil && !self.transitioningToPreview
             if case .none = self.cameraState.recording {
@@ -1944,42 +2101,33 @@ public class VideoMessageCameraScreen: ViewController {
                 if let recording = self.luxRecording {
                     bytes += self.luxRecordedSize.update(path: recording.path, seconds: recording.seconds, bitrate: video.bitrate)
                 }
-                infoView.text = luxRecordingDescription(strings: self.presentationData.strings, seconds: self.cameraState.duration, side: video.side, bitrate: video.bitrate, isStabilized: LuxRoundVideo.isStabilized.with { $0 }, bytes: bytes)
+                if !video.isSquare {
+                    // A heavier circle is made to fit before it goes.
+                    bytes = min(bytes, LuxSettings.circleBytes)
+                }
+                infoView.text = luxRecordingDescription(strings: self.presentationData.strings, seconds: self.cameraState.duration, side: video.side, fps: video.fps, bitrate: video.bitrate, isStabilized: LuxRoundVideo.isStabilized.with { $0 }, bytes: bytes)
                 // Over the picture, and on its upper edge where there is no room over it.
                 let centerY = max(topInset + 18.0, previewFrame.minY - 24.0)
                 infoView.update(center: CGPoint(x: previewFrame.midX, y: centerY), maxWidth: containerSize.width - 16.0)
                 transition.setAlpha(view: infoView, alpha: isRecording ? 1.0 : 0.0)
             }
-            if let exposureView = self.luxExposureView {
-                if exposureView.superview == nil {
-                    exposureView.alpha = 0.0
-                    self.containerView.addSubview(exposureView)
+            let sliders: [UIView] = [self.luxExposureView, self.luxZoomView].compactMap { $0 }
+            let sliderWidth = min(280.0, previewFrame.width - 24.0)
+            let sliderHeight: CGFloat = sliders.count > 1 ? 36.0 : 40.0
+            let sliderSpacing: CGFloat = 6.0
+            // Not over the buttons at the bottom.
+            let slidersHeight = CGFloat(sliders.count) * (sliderHeight + sliderSpacing) - sliderSpacing
+            var sliderY = min(previewFrame.maxY + 12.0, containerSize.height - 8.0 - 40.0 - 10.0 - slidersHeight)
+            for slider in sliders {
+                if slider.superview == nil {
+                    slider.alpha = 0.0
+                    self.containerView.addSubview(slider)
                 }
-                let width = min(280.0, previewFrame.width - 24.0)
-                // Not over the buttons at the bottom.
-                let originY = min(previewFrame.maxY + 12.0, containerSize.height - 8.0 - 40.0 - 10.0 - 40.0)
-                exposureView.update(frame: CGRect(x: floor(previewFrame.midX - width / 2.0), y: originY, width: width, height: 40.0))
-                exposureView.isUserInteractionEnabled = isRecording
-                transition.setAlpha(view: exposureView, alpha: isRecording ? 1.0 : 0.0)
+                slider.frame = CGRect(x: floor(previewFrame.midX - sliderWidth / 2.0), y: sliderY, width: sliderWidth, height: sliderHeight)
+                slider.isUserInteractionEnabled = isRecording
+                transition.setAlpha(view: slider, alpha: isRecording ? 1.0 : 0.0)
+                sliderY += sliderHeight + sliderSpacing
             }
-            if let galleryButton = self.luxGalleryButton {
-                let btnSize: CGFloat = 40.0
-                let btnX = previewFrame.maxX + 8.0
-                let btnY = previewFrame.midY - btnSize / 2.0
-                galleryButton.frame = CGRect(x: btnX, y: btnY, width: btnSize, height: btnSize)
-                transition.setAlpha(view: galleryButton, alpha: isRecording ? 0.0 : 1.0)
-                galleryButton.isUserInteractionEnabled = !isRecording
-            }
-        }
-
-        @objc private func luxGalleryTapped() {
-            guard let controller = self.controller else { return }
-            let picker = UIImagePickerController()
-            picker.sourceType = .photoLibrary
-            picker.mediaTypes = ["public.movie"]
-            picker.videoMaximumDuration = 60.0
-            picker.delegate = controller
-            controller.present(picker, animated: true)
         }
     }
 
@@ -2234,11 +2382,17 @@ public class VideoMessageCameraScreen: ViewController {
             var duration: Double = 0.0
             
             var hasAdjustments = results.count > 1
+            var luxBytes: Int64 = 0
             for result in results {
                 if case let .video(video) = result {
                     videoPaths.append(video.videoPath)
                     duration += video.duration
+                    luxBytes += LuxRecordedSize.fileSize(video.videoPath) ?? 0
                 }
+            }
+            if !self.node.luxIsSquare && luxBytes > LuxSettings.circleBytes {
+                // Telegram refuses such a circle: it is written again with the bitrate that fits.
+                hasAdjustments = true
             }
             
             if duration < 1.0 {
@@ -2368,7 +2522,7 @@ public class VideoMessageCameraScreen: ViewController {
                     resource = LocalFileMediaResource(fileId: storedFileId)
                     outputDimensions = video.dimensions
                 } else {
-                    resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), paths: videoPaths, adjustments: resourceAdjustments)
+                    resource = LocalFileVideoMediaResource(randomId: Int64.random(in: Int64.min ... Int64.max), paths: videoPaths.map { LuxRecordings.keep($0) }, adjustments: resourceAdjustments)
                     let exportConfiguration = recommendedVideoExportConfiguration(values: values, duration: duration, frameRate: 30.0)
                     outputDimensions = PixelDimensions(
                         width: Int32(exportConfiguration.videoSettings[AVVideoWidthKey] as? Int ?? Int(video.dimensions.width)),
@@ -2553,107 +2707,6 @@ public class VideoMessageCameraScreen: ViewController {
     
     public func makeSendMessageContextPreview() -> ChatSendMessageContextScreenMediaPreview? {
         return VideoMessageSendMessageContextPreview(node: self.node)
-    }
-}
-
-extension VideoMessageCameraScreen: UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-    public func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-        picker.dismiss(animated: true)
-    }
-
-    public func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-        picker.dismiss(animated: true)
-        guard let url = info[.mediaURL] as? URL else { return }
-        let asset = AVURLAsset(url: url)
-        let duration = CMTimeGetSeconds(asset.duration)
-        guard duration > 0 else { return }
-
-        let generator = AVAssetImageGenerator(asset: asset)
-        generator.appliesPreferredTrackTransform = true
-        generator.maximumSize = CGSize(width: 400, height: 400)
-        let time = CMTimeMake(value: 0, timescale: 1)
-        var thumbnail = UIImage()
-        if let cgImage = try? generator.copyCGImage(at: time, actualTime: nil) {
-            thumbnail = UIImage(cgImage: cgImage)
-        }
-
-        var dimensions = PixelDimensions(width: 400, height: 400)
-        if let track = asset.tracks(withMediaType: .video).first {
-            let size = track.naturalSize.applying(track.preferredTransform)
-            let side = Int32(min(abs(size.width), abs(size.height)))
-            dimensions = PixelDimensions(width: side, height: side)
-        }
-
-        let tempPath = NSTemporaryDirectory() + "/luxround_\(Int64.random(in: 0..<Int64.max)).mp4"
-        luxCropVideoToSquare(asset: asset, outputPath: tempPath, maxDuration: 60.0) { [weak self] success in
-            DispatchQueue.main.async {
-                guard let self, success else { return }
-                let result = VideoMessageCameraScreen.CaptureResult.video(
-                    VideoMessageCameraScreen.CaptureResult.Video(
-                        videoPath: tempPath,
-                        dimensions: dimensions,
-                        duration: min(duration, 60.0),
-                        thumbnail: thumbnail
-                    )
-                )
-                self.node.completion.invoke(result)
-            }
-        }
-    }
-}
-
-private func luxCropVideoToSquare(asset: AVAsset, outputPath: String, maxDuration: Double, completion: @escaping (Bool) -> Void) {
-    guard let videoTrack = asset.tracks(withMediaType: .video).first else {
-        completion(false)
-        return
-    }
-    let naturalSize = videoTrack.naturalSize.applying(videoTrack.preferredTransform)
-    let width = abs(naturalSize.width)
-    let height = abs(naturalSize.height)
-    let side = min(width, height)
-
-    let composition = AVMutableComposition()
-    let duration = min(asset.duration, CMTimeMakeWithSeconds(maxDuration, preferredTimescale: 600))
-    let range = CMTimeRangeMake(start: .zero, duration: duration)
-
-    guard let compositionVideoTrack = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
-        completion(false)
-        return
-    }
-    try? compositionVideoTrack.insertTimeRange(range, of: videoTrack, at: .zero)
-
-    if let audioTrack = asset.tracks(withMediaType: .audio).first,
-       let compositionAudioTrack = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
-        try? compositionAudioTrack.insertTimeRange(range, of: audioTrack, at: .zero)
-    }
-
-    let videoComposition = AVMutableVideoComposition()
-    videoComposition.renderSize = CGSize(width: side, height: side)
-    videoComposition.frameDuration = CMTimeMake(value: 1, timescale: 30)
-
-    let instruction = AVMutableVideoCompositionInstruction()
-    instruction.timeRange = CMTimeRangeMake(start: .zero, duration: duration)
-
-    let layerInstruction = AVMutableVideoCompositionLayerInstruction(assetTrack: compositionVideoTrack)
-    let tx = -(width - side) / 2.0
-    let ty = -(height - side) / 2.0
-    var transform = videoTrack.preferredTransform
-    transform = transform.concatenating(CGAffineTransform(translationX: tx, y: ty))
-    layerInstruction.setTransform(transform, at: .zero)
-    instruction.layerInstructions = [layerInstruction]
-    videoComposition.instructions = [instruction]
-
-    let outputURL = URL(fileURLWithPath: outputPath)
-    try? FileManager.default.removeItem(at: outputURL)
-    guard let exportSession = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetMediumQuality) else {
-        completion(false)
-        return
-    }
-    exportSession.outputURL = outputURL
-    exportSession.outputFileType = .mp4
-    exportSession.videoComposition = videoComposition
-    exportSession.exportAsynchronously {
-        completion(exportSession.status == .completed)
     }
 }
 

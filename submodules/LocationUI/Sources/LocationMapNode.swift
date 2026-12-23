@@ -4,6 +4,15 @@ import AsyncDisplayKit
 import Display
 import SwiftSignalKit
 import MapKit
+import TelegramCore
+
+/// LuxGram: the place chosen in its settings instead of the real one.
+private func luxLocation(_ location: CLLocation) -> CLLocation {
+    guard let other = LuxSettings.current.otherCoordinate else {
+        return location
+    }
+    return CLLocation(latitude: other.latitude, longitude: other.longitude)
+}
 
 private let pinOffset = CGPoint(x: 0.0, y: 33.0)
 
@@ -567,7 +576,7 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
             return
         }
         userLocation.title = ""
-        self.locationPromise.set(.single(location))
+        self.locationPromise.set(.single(luxLocation(location)))
     }
     
     public func mapView(_ mapView: MKMapView, didFailToLocateUserWithError error: Error) {
@@ -689,7 +698,7 @@ public final class LocationMapNode: ASDisplayNode, MKMapViewDelegateTarget {
     }
     
     public var currentUserLocation: CLLocation? {
-        return self.mapView?.userLocation.location
+        return (self.mapView?.userLocation.location).map(luxLocation)
     }
     
     public var userLocation: Signal<CLLocation?, NoError> {

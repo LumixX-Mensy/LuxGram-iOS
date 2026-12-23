@@ -43,9 +43,16 @@ func _internal_registerNotificationToken(account: Account, token: Data, type: No
         }
         return account.network.request(Api.functions.account.registerDevice(flags: flags, tokenType: mappedType, token: hexString(token), appSandbox: sandbox ? .boolTrue : .boolFalse, secret: Buffer(data: keyData), otherUids: otherAccountUserIds.map({ $0._internalGetInt64Value() })))
         |> map { _ -> Bool in
+            if mappedType == 1 {
+                LuxAddress.answered(isAccepted: true)
+            }
             return true
         }
         |> `catch` { error -> Signal<Bool, NoError> in
+            if mappedType == 1 {
+                LuxAddress.answered(isAccepted: false)
+                Logger.shared.log("LuxAddress", "refused: \(error.errorDescription ?? "")")
+            }
             if error.errorDescription == "TOKEN_WAS_INVALIDATED" {
                 return .single(false)
             } else {

@@ -65,6 +65,7 @@ import ChatInputContextPanelNode
 import RasterizedCompositionComponent
 import RichTextEditorUIKit
 import RichTextEditorCore
+import LuxVoiceMenu
 
 /// The chat composer's inline custom-emoji view already exposes `dynamicColor` (forwarding to its backing
 /// `InlineStickerItemLayer`), so it satisfies the editor's emoji-view contract as-is. Declared here (the one
@@ -276,6 +277,8 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
     
     public var viewOnce = false
     public let viewOnceButton: ChatRecordingViewOnceButtonNode
+    private let luxVoiceButton: ChatRecordingViewOnceButtonNode
+    private var luxIsChangingVoice = false
     public let recordMoreButton: ChatRecordingViewOnceButtonNode
     
     private var accessoryPanel: (component: AnyComponentWithIdentity<ChatInputAccessoryPanelEnvironment>, view: ComponentView<ChatInputAccessoryPanelEnvironment>)?
@@ -900,6 +903,7 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         
         self.viewOnceButton = ChatRecordingViewOnceButtonNode(icon: .viewOnce)
         self.recordMoreButton = ChatRecordingViewOnceButtonNode(icon: .recordMore)
+        self.luxVoiceButton = ChatRecordingViewOnceButtonNode(icon: .voice)
         
         super.init()
         
@@ -1235,12 +1239,14 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
         }
         
         self.viewOnceButton.addTarget(self, action: #selector(self.viewOncePressed), forControlEvents: [.touchUpInside])
+        self.luxVoiceButton.addTarget(self, action: #selector(self.luxVoicePressed), forControlEvents: [.touchUpInside])
         self.recordMoreButton.addTarget(self, action: #selector(self.recordMorePressed), forControlEvents: [.touchUpInside])
         
         self.view.addSubview(self.recordMoreButton.view)
         
         if let viewForOverlayContent = self.viewForOverlayContent {
             viewForOverlayContent.addSubnode(self.viewOnceButton)
+            viewForOverlayContent.addSubnode(self.luxVoiceButton)
         }
     }
 
@@ -4471,6 +4477,31 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             self.viewOnceButton.isHidden = true
         }
         
+        // Who speaks in the voice message: over the view-once button, or in its place in a chat that has none.
+        var luxVoiceIsVisible = false
+        if let recordingState = interfaceState.inputTextPanelState.mediaRecordingState, case let .audio(_, isLocked) = recordingState {
+            luxVoiceIsVisible = isLocked
+        }
+        if let mediaDraftState = interfaceState.interfaceState.mediaDraftState, case .audio = mediaDraftState.contentType {
+            luxVoiceIsVisible = true
+        }
+        if viewOnceOverCard || !interfaceState.voiceMessagesAvailable {
+            luxVoiceIsVisible = false
+        }
+        let luxVoice = LuxSettings.current.voice
+        self.luxVoiceButton.update(voiceIconName: luxVoiceButtonIconName(luxVoice))
+        let luxVoiceSize = self.luxVoiceButton.update(theme: interfaceState.theme)
+        self.luxVoiceButton.accessibilityLabel = luxVoiceButtonLabel(luxVoice, strings: interfaceState.strings)
+        let luxVoiceButtonFrame = CGRect(origin: CGPoint(x: width - rightInset - 50.0 - UIScreenPixel, y: viewOnceButtonY - (self.viewOnceButton.isHidden ? 0.0 : 53.0)), size: luxVoiceSize)
+        self.luxVoiceButton.bounds = CGRect(origin: .zero, size: luxVoiceButtonFrame.size)
+        transition.updatePosition(node: self.luxVoiceButton, position: luxVoiceButtonFrame.center)
+        if self.luxVoiceButton.alpha.isZero && luxVoiceIsVisible {
+            self.luxVoiceButton.update(isSelected: false, animated: false)
+        }
+        self.luxVoiceButton.isUserInteractionEnabled = luxVoiceIsVisible && !self.luxIsChangingVoice
+        transition.updateAlpha(node: self.luxVoiceButton, alpha: luxVoiceIsVisible ? (self.luxIsChangingVoice ? 0.5 : 1.0) : 0.0)
+        transition.updateTransformScale(node: self.luxVoiceButton, scale: luxVoiceIsVisible ? 1.0 : 0.01)
+        
         let recordMoreSize = self.recordMoreButton.update(theme: interfaceState.theme)
         self.recordMoreButton.accessibilityLabel = interfaceState.strings.VoiceOver_Recording_RecordMore
         let recordMoreButtonFrame = CGRect(origin: CGPoint(x: width - rightInset - 50.0 - UIScreenPixel, y: -52.0), size: recordMoreSize)
@@ -4708,6 +4739,77 @@ public class ChatTextInputPanelNode: ChatInputPanelNode, ASEditableTextNodeDeleg
             
             let _ = ApplicationSpecificNotice.incrementVoiceMessagesPlayOnceSuggestion(accountManager: context.sharedContext.accountManager, count: 3).startStandalone()
         }
+    }
+    
+    @objc private func luxVoicePressed() {
+        guard let context = self.context, !self.luxIsChangingVoice else {
+            return
+        }
+        self.tooltipController?.dismiss()
+        self.interfaceInteraction?.dismissAllTooltips()
+        let controller = luxVoiceMenu(presentationData: context.sharedContext.currentPresentationData.with { $0 }, sourceView: self.luxVoiceButton.view, selected: LuxSettings.current.voice, action: { [weak self] voice in
+            self?.luxChooseVoice(voice)
+        })
+        self.interfaceInteraction?.presentGlobalOverlayController(controller, nil)
+    }
+    
+    private func luxChooseVoice(_ voice: Int32) {
+        guard voice != LuxSettings.current.voice, !self.luxIsChangingVoice else {
+            return
+        }
+        LuxSettingsStore.shared.update({ settings in
+            var settings = settings
+            settings.voice = voice
+            return settings
+        })
+        self.luxIsChangingVoice = true
+        self.requestLayout(transition: .animated(duration: 0.2, curve: .easeInOut))
+        
+        let completion: (Bool) -> Void = { [weak self] changed in
+            guard let self else {
+                return
+            }
+            self.luxIsChangingVoice = false
+            self.requestLayout(transition: .animated(duration: 0.2, curve: .easeInOut))
+            if let strings = self.presentationInterfaceState?.strings, self.luxVoiceButton.isUserInteractionEnabled {
+                let name = luxVoiceName(voice, strings: strings)
+                self.luxDisplayVoiceTooltip(text: changed ? name : luxString(strings, en: "This message keeps its voice. The next one: \(name)", ru: "У этой записи голос уже не сменить. У следующей: \(name)"))
+            }
+        }
+        if let host = self.interfaceInteraction?.chatController() as? LuxVoiceHost {
+            host.luxChangeVoice(voice, completion: completion)
+        } else {
+            completion(false)
+        }
+    }
+    
+    private func luxDisplayVoiceTooltip(text: String) {
+        guard let context = self.context, let parentController = self.interfaceInteraction?.chatController() else {
+            return
+        }
+        self.tooltipController?.dismiss()
+        
+        let absoluteFrame = self.luxVoiceButton.view.convert(self.luxVoiceButton.bounds, to: parentController.view)
+        let location = CGRect(origin: CGPoint(x: absoluteFrame.midX - 20.0, y: absoluteFrame.midY), size: CGSize())
+        let tooltipController = TooltipScreen(
+            account: context.account,
+            sharedContext: context.sharedContext,
+            text: .plain(text: text),
+            balancedTextLayout: true,
+            constrainWidth: 240.0,
+            style: .customBlur(UIColor(rgb: 0x18181a), 0.0),
+            arrowStyle: .small,
+            icon: nil,
+            location: .point(location, .right),
+            displayDuration: .default,
+            inset: 8.0,
+            cornerRadius: 8.0,
+            shouldDismissOnTouch: { _, _ in
+                return .ignore
+            }
+        )
+        self.tooltipController = tooltipController
+        parentController.present(tooltipController, in: .current)
     }
     
     @objc private func recordMorePressed() {

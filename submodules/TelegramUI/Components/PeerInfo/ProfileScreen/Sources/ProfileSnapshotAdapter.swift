@@ -66,6 +66,7 @@ extension ProfileSnapshot {
             statusText = strings.PeerInfo_HiddenCommunityStatus(profileHiddenCommunityStatusText(statusText)).string
             hasHiddenCommunityPrefix = true
         }
+        statusText = luxProfileStatus(statusText, peerId: user.id)
 
         var level: Int?
         if let starRating = cachedUserData?.starRating {
@@ -103,7 +104,10 @@ extension ProfileSnapshot {
             isSuspiciousPeer: isSuspiciousPeer,
             verificationIconFileId: peer.verificationIconFileId
         )
-        let badge = badges.credibility
+        var badge = badges.credibility
+        if (badge == nil || badge == .premium) && (peer.id != context.account.peerId || isMyProfile) && LuxBadge.isShown(peer) {
+            badge = .lux
+        }
 
         let isMuted = peerInfoIsChatMuted(peer: peer, peerNotificationSettings: data.peerNotificationSettings, threadNotificationSettings: data.threadNotificationSettings, globalNotificationSettings: data.globalNotificationSettings)
         let buttonKeys = peerInfoHeaderButtons(peer: peer, cachedData: data.cachedData, isOpenedFromChat: peerInfoHeaderIsInUserChat(isOpenedFromChat: isOpenedFromChat, sharedMediaFromForumTopic: sharedMediaFromForumTopic), isExpanded: true, videoCallsEnabled: videoCallsEnabled, isSecretChat: isSecretChat, isContact: data.isContact, threadInfo: nil)
@@ -261,7 +265,7 @@ extension ProfileSnapshot {
             // My Profile (slice 7b, O §2-§4): the constant "online", no buttons, no contact rows, the rows' own menus;
             // nothing to report. Edit mode is Task 3's.
             self.isMyProfile = true
-            self.statusText = strings.Presence_online
+            self.statusText = luxProfileStatus(strings.Presence_online, peerId: user.id)
             self.buttons = []
             self.headerHasMore = false
             self.canReport = false

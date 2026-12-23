@@ -357,6 +357,8 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
             }
         }
         
+        // LuxGram keeps it, so there is nothing to warn of.
+        let keepsOnceMedia = self.message._asMessage().luxKeepsOnceMedia
         let tooltipStateSignal: Signal<Int32, NoError>
         let updateTooltipState: () -> Void
         if isVideo {
@@ -387,7 +389,7 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
         
         let _ = (tooltipStateSignal
         |> deliverOnMainQueue).startStandalone(next: { counter in
-            if counter >= 2 {
+            if counter >= 2 || keepsOnceMedia {
                 return
             }
             Queue.mainQueue().after(0.3) {
@@ -412,6 +414,12 @@ final class ChatViewOnceMessageContextExtractedContentSource: ContextExtractedCo
         }
         
         if let messageNodeCopy = self.messageNodeCopy, let sourceView = messageNodeCopy.supernode?.view, let contentNode = messageNodeCopy.getMessageContextSourceNode(stableId: nil)?.contentNode, let parentNode = contentNode.supernode?.supernode?.supernode {
+            if self.message._asMessage().luxKeepsOnceMedia {
+                // It does not burn, so it does not fall to dust either.
+                messageNodeCopy.removeFromSupernode()
+                contentNode.removeFromSupernode()
+                return nil
+            }
             let dustEffectLayer = DustEffectLayer()
             dustEffectLayer.position = sourceView.bounds.center.offsetBy(dx: (parentNode.frame.width - messageNodeCopy.frame.width), dy: 0.0)
             dustEffectLayer.bounds = CGRect(origin: CGPoint(), size: sourceView.bounds.size)

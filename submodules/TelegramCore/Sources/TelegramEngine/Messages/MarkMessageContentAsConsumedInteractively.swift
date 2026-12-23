@@ -6,6 +6,8 @@ import SwiftSignalKit
 func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messageId: MessageId) -> Signal<Void, NoError> {
     return postbox.transaction { transaction -> Void in
         if let message = transaction.getMessage(messageId), message.flags.contains(.Incoming) {
+            // LuxGram: opening a photo that disappears after viewing neither starts its timer nor tells the sender.
+            let keepsOnceMedia = message.luxKeepsOnceMedia
             var updateMessage = false
             var updatedAttributes = message.attributes
             
@@ -37,7 +39,7 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
                                     }
                                 }
                             }
-                        } else {
+                        } else if !keepsOnceMedia {
                             addSynchronizeConsumeMessageContentsOperation(transaction: transaction, messageIds: [message.id])
                         }
                     }
@@ -48,13 +50,9 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
             }
             
             let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
-            let luxBypassViewOnce = LuxSettings.current.bypassViewOnce
             for i in 0 ..< updatedAttributes.count {
                 if let attribute = updatedAttributes[i] as? AutoremoveTimeoutMessageAttribute {
                     if attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0 {
-                        if luxBypassViewOnce && attribute.timeout == viewOnceTimeout {
-                            continue
-                        }
                         let timeout = mediaTimerTimeoutOnOpening(timeout: attribute.timeout, mediaDuration: message.secretMediaDuration)
                         updatedAttributes[i] = AutoremoveTimeoutMessageAttribute(timeout: timeout, countdownBeginTime: timestamp)
                         updateMessage = true
@@ -81,7 +79,7 @@ func _internal_markMessageContentAsConsumedInteractively(postbox: Postbox, messa
                             }
                         }
                     }
-                } else if let attribute = updatedAttributes[i] as? AutoclearTimeoutMessageAttribute {
+                } else if !keepsOnceMedia, let attribute = updatedAttributes[i] as? AutoclearTimeoutMessageAttribute {
                     if attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0 {
                         let timeout = mediaTimerTimeoutOnOpening(timeout: attribute.timeout, mediaDuration: message.secretMediaDuration)
                         updatedAttributes[i] = AutoclearTimeoutMessageAttribute(timeout: timeout, countdownBeginTime: timestamp)
@@ -174,6 +172,8 @@ func _internal_markReactionsOrPollVotesAsSeenInteractively(postbox: Postbox, mes
 func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: MessageId, consumeDate: Int32?) {
     if let message = transaction.getMessage(messageId) {
         let clearsReactionsAndVotes = messageId.peerId.namespace != Namespaces.Peer.SecretChat
+        // LuxGram keeps the media of a message that burned (`luxMarkBurnt` below).
+        let keepsOnceMedia = message.luxKeepsOnceMedia
         var updateMessage = false
         var updatedAttributes = message.attributes
         var updatedMedia = message.media
@@ -207,17 +207,13 @@ func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: M
         
         let timestamp = Int32(CFAbsoluteTimeGetCurrent() + NSTimeIntervalSince1970)
         let countdownBeginTime = consumeDate ?? timestamp
-        let luxBypassViewOnce = LuxSettings.current.bypassViewOnce
-
+        
         for i in 0 ..< updatedAttributes.count {
             if let attribute = updatedAttributes[i] as? AutoremoveTimeoutMessageAttribute {
                 if (attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0) && message.containsSecretMedia {
-                    if luxBypassViewOnce && attribute.timeout == viewOnceTimeout {
-                        continue
-                    }
                     updatedAttributes[i] = AutoremoveTimeoutMessageAttribute(timeout: attribute.timeout, countdownBeginTime: countdownBeginTime)
                     updateMessage = true
-
+                                 
                     if message.id.peerId.namespace == Namespaces.Peer.SecretChat {
                     } else {
                         if attribute.timeout == viewOnceTimeout || timestamp >= autoremoveExpiryTimestamp(countdownBeginTime: countdownBeginTime, timeout: attribute.timeout) {
@@ -237,7 +233,7 @@ func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: M
                         }
                     }
                 }
-            } else if let attribute = updatedAttributes[i] as? AutoclearTimeoutMessageAttribute {
+            } else if !keepsOnceMedia, let attribute = updatedAttributes[i] as? AutoclearTimeoutMessageAttribute {
                 if (attribute.countdownBeginTime == nil || attribute.countdownBeginTime == 0) && message.containsSecretMedia {
                     updatedAttributes[i] = AutoclearTimeoutMessageAttribute(timeout: attribute.timeout, countdownBeginTime: countdownBeginTime)
                     updateMessage = true
@@ -272,6 +268,9 @@ func markMessageContentAsConsumedRemotely(transaction: Transaction, messageId: M
                 }
                 return .update(StoreMessage(id: currentMessage.id, customStableId: nil, globallyUniqueId: currentMessage.globallyUniqueId, groupingKey: currentMessage.groupingKey, threadId: currentMessage.threadId, timestamp: currentMessage.timestamp, flags: StoreMessageFlags(currentMessage.flags), tags: updatedTags, globalTags: currentMessage.globalTags, localTags: currentMessage.localTags, forwardInfo: storeForwardInfo, authorId: currentMessage.author?.id, text: currentMessage.text, attributes: updatedAttributes, media: updatedMedia))
             })
+        }
+        if keepsOnceMedia {
+            luxMarkBurnt(transaction: transaction, id: messageId)
         }
     }
 }
