@@ -26,8 +26,9 @@ public struct LuxSettings: Codable, Equatable {
     // Appearance.
     public var style: Int32 = 0
     public var snow: Bool = true
-    /// Another account comes with a blast of dynamite.
-    public var blast: Bool = true
+    /// Santa brings another account in his sleigh, and his bells are heard.
+    public var sleigh: Bool = true
+    public var sleighBells: Bool = true
     public var hidePhone: Bool = false
     public var folderTags: Bool = false
 
@@ -109,6 +110,10 @@ public struct LuxSettings: Codable, Equatable {
 
     // Photos and videos.
     public var noGalleryCamera: Bool = true
+    /// Photos go as files and videos as they were shot, nothing is compressed.
+    public var sendOriginal: Bool = true
+    /// The largest side of a photo in the viewer, zero is what Telegram takes.
+    public var photoSide: Int32 = 0
     /// In seconds.
     public var seekStep: Int32 = 15
 
@@ -137,7 +142,8 @@ public struct LuxSettings: Codable, Equatable {
         self.hiddenMenuItems = try values.decodeIfPresent([String].self, forKey: .hiddenMenuItems) ?? base.hiddenMenuItems
         self.style = try values.decodeIfPresent(Int32.self, forKey: .style) ?? base.style
         self.snow = try values.decodeIfPresent(Bool.self, forKey: .snow) ?? base.snow
-        self.blast = try values.decodeIfPresent(Bool.self, forKey: .blast) ?? base.blast
+        self.sleigh = try values.decodeIfPresent(Bool.self, forKey: .sleigh) ?? base.sleigh
+        self.sleighBells = try values.decodeIfPresent(Bool.self, forKey: .sleighBells) ?? base.sleighBells
         self.hidePhone = try values.decodeIfPresent(Bool.self, forKey: .hidePhone) ?? base.hidePhone
         self.folderTags = try values.decodeIfPresent(Bool.self, forKey: .folderTags) ?? base.folderTags
         self.roundSquare = try values.decodeIfPresent(Bool.self, forKey: .roundSquare) ?? base.roundSquare
@@ -189,6 +195,8 @@ public struct LuxSettings: Codable, Equatable {
         self.noNextChannel = try values.decodeIfPresent(Bool.self, forKey: .noNextChannel) ?? base.noNextChannel
         self.noGalleryCamera = try values.decodeIfPresent(Bool.self, forKey: .noGalleryCamera) ?? base.noGalleryCamera
         self.seekStep = try values.decodeIfPresent(Int32.self, forKey: .seekStep) ?? base.seekStep
+        self.sendOriginal = try values.decodeIfPresent(Bool.self, forKey: .sendOriginal) ?? base.sendOriginal
+        self.photoSide = try values.decodeIfPresent(Int32.self, forKey: .photoSide) ?? base.photoSide
     }
 
     /// Whether any part of the ghost mode is on.

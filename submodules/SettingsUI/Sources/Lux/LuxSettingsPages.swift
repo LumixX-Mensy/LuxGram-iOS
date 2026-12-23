@@ -232,8 +232,8 @@ private func luxFillMain(_ rows: inout LuxRows, _ settings: LuxSettings) {
         infoEn: "Child, girl, man, rough man, demon",
         infoRu: "Ребёнок, девушка, мужчина, грубый мужчина, демон")
     rows.page(.media, icon: LuxIcon(name: "Photo", color: 0x2F6FED), "Photos and videos", "Фото и видео",
-        infoEn: "High quality, no date and place, camera, rewinding",
-        infoRu: "Высокое качество, без даты и места, камера, перемотка")
+        infoEn: "Sending without compression, no date and place, rewinding",
+        infoRu: "Отправка без сжатия, без даты и места, перемотка")
     rows.page(.other, icon: LuxIcon(name: "Data", color: 0x8E8E93), "Other", "Другое",
         infoEn: "New versions, moving and resetting the settings",
         infoRu: "Обновления, перенос и сброс настроек")
@@ -401,9 +401,14 @@ private func luxFillLook(_ rows: inout LuxRows, _ settings: LuxSettings) {
     rows.page(.styles, label: luxStyleTitle(settings, strings: rows.strings), "Change style", "Изменить стиль",
         infoEn: "Ten ready looks in one tap",
         infoRu: "Десять готовых оформлений")
-    rows.toggle(settings, \.blast, "Dynamite between accounts", "Динамит при смене аккаунта",
-        infoEn: "A small round stick of dynamite flies out from below and goes off right in the middle: the old profile goes up in a beautiful blast, and the new one is behind it. Two quick taps on the “Settings” tab go to the next account.",
-        infoRu: "Снизу вылетает маленькая круглая шашка динамита и взрывается прямо посередине: старый профиль красиво сгорает, а за ним уже новый. Два быстрых нажатия на вкладку «Настройки» переключают на следующий аккаунт.")
+    rows.toggle(settings, \.sleigh, "Santa's sleigh between accounts", "Сани Деда Мороза при смене аккаунта",
+        infoEn: "Santa flies by in his sleigh and pulls an arc of liquid glass over the screen: before it is the old account, behind it the new one. The phone trembles a little with the bells. Two quick taps on the “Settings” tab go to the next account.",
+        infoRu: "Дед Мороз пролетает на санях и тянет за собой дугу жидкого стекла: перед ней старый аккаунт, за ней уже новый. Телефон слегка вибрирует в такт бубенцам. Два быстрых нажатия на вкладку «Настройки» переключают на следующий аккаунт.")
+    if settings.sleigh {
+        rows.toggle(settings, \.sleighBells, "Bells of the sleigh", "Звук бубенцов",
+            infoEn: "The bells ring quietly while the sleigh goes by. Not in the silent mode.",
+            infoRu: "Пока сани пролетают, тихо звенят бубенцы. В беззвучном режиме молчат.")
+    }
     rows.toggle(settings, \.snow, "Falling snow in the “Snowfall” style", "Падающий снег в стиле «Снежок»",
         infoEn: "Snow falls over all pages of the app. Uses a little more battery.",
         infoRu: "Снег идёт поверх всех страниц приложения. Тратит чуть больше батареи.")
@@ -550,6 +555,9 @@ private func luxFillMenu(_ rows: inout LuxRows, _ settings: LuxSettings) {
 private func luxFillMedia(_ rows: inout LuxRows, _ state: LuxPageState) {
     let settings = state.settings
     rows.header("Sending", "Отправка")
+    rows.toggle(settings, \.sendOriginal, "Always send in OS quality", "Всегда отправлять в качестве OS",
+        infoEn: "The original goes without any compression. A video stays a video, a photo arrives as a file, because Telegram always recompresses pictures sent the usual way. What you changed in the editor goes as usual.",
+        infoRu: "Уходит исходный файл без сжатия. Видео остаётся видео, а фото приходит файлом: обычные фотографии сервер Telegram всегда пережимает. То, что изменишь в редакторе, уйдёт как обычно.")
     rows.add(.highQuality(title: rows.text("Photos in high quality", "Фото в высоком качестве"), text: rows.text("Photos are sent in HD every time, there is no need to choose it for each one.", "Фото всегда уходят в HD, не нужно включать это для каждого."), value: state.highQualityPhotos))
     rows.toggle(settings, \.cleanFiles, "Remove the date and place of shooting", "Убирать дату и место съёмки",
         infoEn: "Also when photos and videos are sent as files. The picture and the sound stay untouched, your own files in the gallery don't change.",
@@ -563,7 +571,7 @@ private func luxFillMedia(_ rows: inout LuxRows, _ state: LuxPageState) {
         infoEn: "Under the paper clip there is only a button of the camera. It turns on when you tap it and doesn't use the battery before.",
         infoRu: "Под скрепкой останется только кнопка камеры. Камера включится, когда нажмёшь, а до этого не тратит батарею.")
 
-    rows.header("Double tap on a video skips", "Перемотка видео двойным нажатием")
+    rows.header("Rewinding step of a video", "Шаг перемотки видео")
     for step in luxSeekSteps {
         rows.number(settings, \.seekStep, step, title: "\(step)" + rows.text(" s", " сек."))
     }

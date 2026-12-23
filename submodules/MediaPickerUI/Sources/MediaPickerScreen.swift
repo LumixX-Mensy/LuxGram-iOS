@@ -383,6 +383,8 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
     }
     private let completedValue = ValuePromise<Bool>(false, ignoreRepeated: true)
     public var legacyCompletion: (_ fromGallery: Bool, _ signals: [Any], _ silently: Bool, _ scheduleTime: Int32?, ChatSendMessageActionSheetController.SendParameters?, @escaping (String) -> UIView?, @escaping () -> Void) -> Void = { _, _, _, _, _, _, _ in }
+    /// Whether photos and videos may go as the files of the library, see `LuxSettings.sendOriginal`.
+    public var luxSendsOriginal: Bool = false
     public var preparedCompletion: ((_ fromGallery: Bool, _ messages: Signal<[LegacyAssetPickerEnqueueMessage], Void>, _ count: Int32, _ silently: Bool, _ scheduleTime: Int32?, ChatSendMessageActionSheetController.SendParameters?, @escaping (String) -> UIView?, @escaping () -> Void) -> Void)?
     public let chatMediaEditorItemStore: ChatMediaEditorItemStore?
     
@@ -2112,13 +2114,19 @@ public final class MediaPickerScreenImpl: ViewController, MediaPickerScreen, Att
             }
             
             
+            let luxSendsOriginal = controller.luxSendsOriginal && !isPasteboard && LuxSettings.current.sendOriginal
             let messages: Signal<ChatMediaSendEvent, NoError> = combineLatest(mediaPickerChatMediaSendPrepareThumbnails(context: context, legacyContext: legacyContext, store: store), legacyMedia |> take(1))
             |> take(1)
             |> deliverOnMainQueue
             |> mapToSignal { assetThumbnails, legacyMedia -> Signal<ChatMediaSendEvent, NoError> in
-                let items = mediaPickerChatMediaSendItems(selection: legacyContext, editing: legacyContext, store: store, assetFor: { legacyContext.source(for: $0, thumbnail: assetThumbnails[$0]) }, fileNameFor: { uniqueId in
+                var items = mediaPickerChatMediaSendItems(selection: legacyContext, editing: legacyContext, store: store, assetFor: { legacyContext.source(for: $0, thumbnail: assetThumbnails[$0]) }, fileNameFor: { uniqueId in
                     return legacyContext.backingAsset(for: uniqueId).flatMap(mediaPickerAssetOriginalFileName)
                 }, legacyMedia: legacyMedia)
+                if luxSendsOriginal {
+                    for index in items.indices {
+                        items[index].sendsOriginal = true
+                    }
+                }
                 return chatMediaSendMessages(context: context, items: items, global: global, renderer: ChatMediaSendDefaultRenderer(context: context))
             }
             

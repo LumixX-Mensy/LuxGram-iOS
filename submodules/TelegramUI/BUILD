@@ -228,6 +228,7 @@ swift_library(
         "//submodules/RaiseToListen:RaiseToListen",
         "//submodules/OpusBinding:OpusBinding",
         "//submodules/LuxVoice",
+        "//submodules/LuxSleigh",
         "//submodules/TelegramUI/Components/LuxVoiceMenu",
         "//third-party/opus:opus",
         "//submodules/ShareItems:ShareItems",

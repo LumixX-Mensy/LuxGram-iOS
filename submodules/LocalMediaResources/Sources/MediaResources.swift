@@ -368,8 +368,10 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
     public let format: MediaImageFormat?
     public let quality: Int32?
     public let forceHd: Bool
+    /// LuxGram: the file of the library itself, not a smaller copy of the picture.
+    public let original: Bool
     
-    public init(localIdentifier: String, uniqueId: Int64, width: Int32? = nil, height: Int32? = nil, format: MediaImageFormat? = nil, quality: Int32? = nil, forceHd: Bool = false) {
+    public init(localIdentifier: String, uniqueId: Int64, width: Int32? = nil, height: Int32? = nil, format: MediaImageFormat? = nil, quality: Int32? = nil, forceHd: Bool = false, original: Bool = false) {
         self.localIdentifier = localIdentifier
         self.uniqueId = uniqueId
         self.width = width
@@ -377,6 +379,7 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
         self.format = format
         self.quality = quality
         self.forceHd = forceHd
+        self.original = original
     }
     
     public required init(decoder: EnginePostboxDecoder) {
@@ -387,6 +390,7 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
         self.format = decoder.decodeOptionalInt32ForKey("f").flatMap(MediaImageFormat.init(rawValue:))
         self.quality = decoder.decodeOptionalInt32ForKey("q")
         self.forceHd = decoder.decodeBoolForKey("hd", orElse: false)
+        self.original = decoder.decodeBoolForKey("lxo", orElse: false)
     }
     
     public func encode(_ encoder: EnginePostboxEncoder) {
@@ -413,6 +417,7 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
             encoder.encodeNil(forKey: "q")
         }
         encoder.encodeBool(self.forceHd, forKey: "hd")
+        encoder.encodeBool(self.original, forKey: "lxo")
     }
     
     public var id: EngineRawMediaResourceId {
@@ -440,6 +445,9 @@ public class PhotoLibraryMediaResource: TelegramMediaResource {
                 return false
             }
             if self.forceHd != to.forceHd {
+                return false
+            }
+            if self.original != to.original {
                 return false
             }
             return true

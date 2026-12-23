@@ -1270,11 +1270,9 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
         let hideControls = self.item?.hideControls ?? true
         
         var playbackControlsIsPlaying: Bool = false
-        var playbackControlsIsSeekable: Bool = false
         var playbackControlsIsVisible: Bool = false
-        if case let .playback(paused, seekable) = self.footerContentNode.content {
+        if case let .playback(paused, _) = self.footerContentNode.content {
             playbackControlsIsVisible = true
-            playbackControlsIsSeekable = seekable
             playbackControlsIsPlaying = !paused
         }
         if !self.controlsVisibility() || hideControls {
@@ -1291,7 +1289,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                 ),
                 isVisible: playbackControlsIsVisible,
                 isPlaying: playbackControlsIsPlaying,
-                displaySeekControls: playbackControlsIsSeekable,
+                // They stand beside the buttons under the video.
+                displaySeekControls: false,
                 togglePlayback: { [weak self] in
                     guard let self else {
                         return
@@ -1812,7 +1811,7 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                 }
                         }
                         if !value.duration.isZero {
-                            seekable = value.duration >= 30.0
+                            seekable = value.duration >= 5.0
                         }
                     }
                     
@@ -3805,13 +3804,8 @@ final class UniversalVideoGalleryItemNode: ZoomableContentGalleryItemNode {
                                     })))
                                 }
                                 
-                                if self.context.isPremium {
-                                    addItem(nil, content.fileReference)
-                                } else {
-                                    #if DEBUG
-                                    addItem(nil, content.fileReference)
-                                    #endif
-                                }
+                                // LuxGram: the original is for everybody.
+                                addItem(nil, content.fileReference)
                                 
                                 for quality in qualityState.available {
                                     guard let qualityFile = qualitySet.qualityFiles[quality] else {

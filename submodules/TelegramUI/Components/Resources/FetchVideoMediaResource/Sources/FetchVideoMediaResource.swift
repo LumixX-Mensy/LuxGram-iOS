@@ -266,6 +266,8 @@ private func streamingVideoHeaderLength(dataCount: Int, streamingHeaderEnd: Atom
 }
 
 private let throttlingContext = FetchVideoLibraryMediaResourceContext()
+/// Videos of the library may be waiting for iCloud: a circle that has just been recorded does not stand in their line.
+private let luxLocalThrottlingContext = FetchVideoLibraryMediaResourceContext()
 
 public func fetchVideoLibraryMediaResource(postbox: Postbox, resource: VideoLibraryMediaResource, alwaysUseModernPipeline: Bool = true, useStreamingStoryVideoWriter: Bool = false, useStreamingChatVideoWriter: Bool = false) -> Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> {
     let signal = Signal<MediaResourceDataFetchResult, MediaResourceDataFetchError> { subscriber in
@@ -288,6 +290,7 @@ public func fetchVideoLibraryMediaResource(postbox: Postbox, resource: VideoLibr
                         return
                     }
                     guard let image else {
+                        subscriber.putError(.generic)
                         return
                     }
                     
@@ -363,6 +366,10 @@ public func fetchVideoLibraryMediaResource(postbox: Postbox, resource: VideoLibr
                         return
                     }
                     guard let avAsset else {
+                        // Not on the phone and not in iCloud either: without an answer the message, and the next ones
+                        // in the line, would wait forever.
+                        Logger.shared.log("FetchVideoResource", "No video for \(resource.localIdentifier)")
+                        subscriber.putError(.generic)
                         return
                     }
                     
@@ -522,6 +529,8 @@ public func fetchVideoLibraryMediaResource(postbox: Postbox, resource: VideoLibr
                     }
                 })
             }
+        } else {
+            subscriber.putError(.generic)
         }
         
         return ActionDisposable {
@@ -598,6 +607,7 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
                 duration = avAsset.duration.seconds
                 subject = .video(asset: avAsset, isStory: isStory)
             } else {
+                subscriber.putError(.generic)
                 return EmptyDisposable
             }
             
@@ -751,9 +761,12 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
                         }
                     }
                     subscriber.putCompletion()
+                } else if next == nil {
+                    subscriber.putError(.generic)
                 }
             }, error: { error in
                 Logger.shared.log("FetchVideoResource", "Video conversion failed for local file: \(String(describing: error))")
+                subscriber.putError(.generic)
             }, completed: nil)
             
             let disposable = ActionDisposable {
@@ -765,7 +778,7 @@ public func fetchLocalFileVideoMediaResource(postbox: Postbox, resource: LocalFi
             }
         }
     }
-    return throttlingContext.wrap(priority: .default, signal: signal)
+    return luxLocalThrottlingContext.wrap(priority: .default, signal: signal)
 }
 
 public func videoLibraryMediaResourceHashSalt(conversion: VideoLibraryMediaResourceConversion) -> Data? {
@@ -835,11 +848,16 @@ public func fetchVideoLibraryMediaResourceHash(resource: VideoLibraryMediaResour
                     }
                     subscriber.putCompletion()
                 }, error: { _ in
+                    subscriber.putNext(nil)
+                    subscriber.putCompletion()
                 }, completed: nil)
                 disposable.set(ActionDisposable {
                     signalDisposable?.dispose()
                 })
             })
+        } else {
+            subscriber.putNext(nil)
+            subscriber.putCompletion()
         }
         
         return ActionDisposable {

@@ -104,6 +104,33 @@ extension UIImage.Orientation {
 
 private let fetchPhotoWorkers = ThreadPool(threadCount: 3, threadPriority: 0.2)
 
+/// The file of a photo as it is in the library, with what was changed in Photos.
+public func luxFetchOriginalPhoto(localIdentifier: String) -> Signal<EngineMediaResourceDataFetchResult, EngineMediaResourceDataFetchError> {
+    return Signal { subscriber in
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [localIdentifier], options: nil).firstObject else {
+            subscriber.putError(.generic)
+            return EmptyDisposable
+        }
+        let options = PHImageRequestOptions()
+        options.version = .current
+        options.deliveryMode = .highQualityFormat
+        options.isNetworkAccessAllowed = true
+        let requestId = PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options, resultHandler: { data, _, _, _ in
+            Queue.concurrentDefaultQueue().async {
+                guard let data, !data.isEmpty else {
+                    subscriber.putError(.generic)
+                    return
+                }
+                subscriber.putNext(.dataPart(resourceOffset: 0, data: data, range: 0 ..< Int64(data.count), complete: true))
+                subscriber.putCompletion()
+            }
+        })
+        return ActionDisposable {
+            PHImageManager.default().cancelImageRequest(requestId)
+        }
+    }
+}
+
 public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, height: Int32?, format: MediaImageFormat?, quality: Int32?, hd: Bool, useExif: Bool) -> Signal<EngineMediaResourceDataFetchResult, EngineMediaResourceDataFetchError> {
     return Signal { subscriber in
         let queue = ThreadPoolQueue(threadPool: fetchPhotoWorkers)
@@ -189,7 +216,8 @@ public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, he
                                         subscriber.putNext(.dataPart(resourceOffset: 0, data: data, range: 0 ..< Int64(data.count), complete: true))
                                         subscriber.putCompletion()
                                     } else {
-                                        subscriber.putCompletion()
+                                        // Without a word about it the message would wait for the picture forever.
+                                        subscriber.putError(.generic)
                                     }
                                 case .jxl:
                                     if let scaledImage = scaledImage, let data = compressImageToJPEGXL(scaledImage, quality: Int(quality ?? 75)) {
@@ -199,12 +227,13 @@ public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, he
                                         subscriber.putNext(.dataPart(resourceOffset: 0, data: data, range: 0 ..< Int64(data.count), complete: true))
                                         subscriber.putCompletion()
                                     } else {
-                                        subscriber.putCompletion()
+                                        subscriber.putError(.generic)
                                     }
                                 }
                                 semaphore.signal()
                             }
                         } else {
+                            subscriber.putError(.generic)
                             semaphore.signal()
                         }
                     }
@@ -218,6 +247,7 @@ public func fetchPhotoLibraryResource(localIdentifier: String, width: Int32?, he
             }))
         } else {
             subscriber.putNext(.reset)
+            subscriber.putError(.generic)
         }
         
         return ActionDisposable {

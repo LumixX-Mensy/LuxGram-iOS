@@ -293,7 +293,7 @@ final class MultipartUploadManager {
     /// One recording whose connection is stuck would hold up every next one in its chat. When the server has been silent
     /// for too long, everything that is on its way goes again over a new connection.
     private func luxCheckStall() {
-        if self.uploadingParts.isEmpty || self.luxStallCount >= 8 {
+        if self.uploadingParts.isEmpty {
             return
         }
         let now = CFAbsoluteTimeGetCurrent()
@@ -306,7 +306,7 @@ final class MultipartUploadManager {
             sentBytes += size
         }
         // A slow network is no stuck connection: 20 KB in a second is enough to be waited for.
-        let limit = max(15.0 * Double(self.luxStallCount + 1), Double(sentBytes) / (20.0 * 1024.0))
+        let limit = max(15.0 * Double(min(self.luxStallCount, 3) + 1), Double(sentBytes) / (20.0 * 1024.0))
         if now - self.luxLastAnswer < limit {
             return
         }

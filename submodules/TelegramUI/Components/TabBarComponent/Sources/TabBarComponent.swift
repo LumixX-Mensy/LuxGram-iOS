@@ -596,6 +596,10 @@ public final class TabBarComponent: Component {
         /// Along the bar's axis: where the drag started, where the lens is now, and the item's length.
         private var selectionGestureState: (start: CGFloat, current: CGFloat, itemLength: CGFloat, itemId: AnyHashable)?
         private var overrideSelectedItemId: AnyHashable?
+        /// LuxGram: the tab the finger came down on, the one it has opened on its way, and the one it waits over.
+        private var luxStartItemId: AnyHashable?
+        private var luxOpenedItemId: AnyHashable?
+        private var luxWaiting: (id: AnyHashable, timer: Foundation.Timer)?
         private var pendingDoubleTapItem: (id: AnyHashable, previouslySelectedId: AnyHashable?, timer: Foundation.Timer)?
 
         public var currentSearchNode: ASDisplayNode? {
@@ -695,6 +699,47 @@ public final class TabBarComponent: Component {
         
         deinit {
             self.pendingDoubleTapItem?.timer.invalidate()
+            self.luxWaiting?.timer.invalidate()
+        }
+
+        /// The finger is over another tab: it opens as soon as it is clear that the finger does not only pass by.
+        private func luxCame(to itemId: AnyHashable) {
+            if let waiting = self.luxWaiting {
+                if waiting.id == itemId {
+                    return
+                }
+                waiting.timer.invalidate()
+                self.luxWaiting = nil
+            }
+            let shown = self.luxOpenedItemId ?? self.overrideSelectedItemId ?? self.component?.selectedId
+            if shown == itemId {
+                return
+            }
+            let timer = Foundation.Timer(timeInterval: 0.06, repeats: false, block: { [weak self] _ in
+                guard let self else {
+                    return
+                }
+                self.luxWaiting = nil
+                if let selectionGestureState = self.selectionGestureState, selectionGestureState.itemId == itemId {
+                    self.luxOpen(itemId)
+                }
+            })
+            self.luxWaiting = (itemId, timer)
+            RunLoop.main.add(timer, forMode: .common)
+        }
+
+        private func luxOpen(_ itemId: AnyHashable) {
+            guard let item = self.component?.items.first(where: { $0.id == itemId }) else {
+                return
+            }
+            if let pendingDoubleTapItem = self.pendingDoubleTapItem {
+                self.pendingDoubleTapItem = nil
+                pendingDoubleTapItem.timer.invalidate()
+            }
+            self.luxOpenedItemId = itemId
+            self.overrideSelectedItemId = itemId
+            item.action(false)
+            self.state?.updated(transition: .spring(duration: 0.4), isLocal: true)
         }
         
         public func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -725,6 +770,8 @@ public final class TabBarComponent: Component {
                         itemLength = itemView.bounds.height
                     }
                     self.selectionGestureState = (start, start, itemLength, itemId)
+                    self.luxStartItemId = itemId
+                    self.luxOpenedItemId = nil
                     self.state?.updated(transition: .spring(duration: 0.4), isLocal: true)
                 }
             case .changed:
@@ -736,6 +783,9 @@ public final class TabBarComponent: Component {
                         selectionGestureState.itemId = itemId
                     }
                     self.selectionGestureState = selectionGestureState
+                    if self.luxOpenedItemId != nil || selectionGestureState.itemId != self.luxStartItemId {
+                        self.luxCame(to: selectionGestureState.itemId)
+                    }
                     self.state?.updated(transition: .immediate, isLocal: true)
                 }
             case .ended, .cancelled:
@@ -743,7 +793,21 @@ public final class TabBarComponent: Component {
                     search.deactivate()
                 } else if let selectionGestureState = self.selectionGestureState {
                     self.selectionGestureState = nil
-                    if case .ended = recognizer.state, let component = self.component {
+                    let luxStartItemId = self.luxStartItemId
+                    let luxOpenedItemId = self.luxOpenedItemId
+                    self.luxStartItemId = nil
+                    self.luxOpenedItemId = nil
+                    if let waiting = self.luxWaiting {
+                        waiting.timer.invalidate()
+                        self.luxWaiting = nil
+                    }
+                    if luxOpenedItemId != nil || luxStartItemId != selectionGestureState.itemId {
+                        // Not a tap: the tab under the finger is open already or opens now.
+                        if case .ended = recognizer.state, luxOpenedItemId != selectionGestureState.itemId {
+                            self.luxOpen(selectionGestureState.itemId)
+                            self.luxOpenedItemId = nil
+                        }
+                    } else if case .ended = recognizer.state, let component = self.component {
                         guard let item = component.items.first(where: { $0.id == selectionGestureState.itemId }) else {
                             return
                         }

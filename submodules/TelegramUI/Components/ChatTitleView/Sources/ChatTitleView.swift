@@ -1157,7 +1157,11 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
         backgroundFrame = backgroundFrame.insetBy(dx: -12.0, dy: 0.0)
         let componentTransition = ComponentTransition(transition)
         componentTransition.setFrame(view: self.backgroundView, frame: backgroundFrame)
-        self.backgroundView.update(size: backgroundFrame.size, cornerRadius: backgroundFrame.height * 0.5, isDark: self.theme.overallDarkAppearance, tintColor: .init(kind: .panel), isInteractive: false, transition: componentTransition)
+        var glassKind: GlassBackgroundView.TintColor.Kind = .panel
+        if let tint = luxChatBarTint(isDark: self.theme.overallDarkAppearance) {
+            glassKind = .custom(style: .default, color: tint)
+        }
+        self.backgroundView.update(size: backgroundFrame.size, cornerRadius: backgroundFrame.height * 0.5, isDark: self.theme.overallDarkAppearance, tintColor: .init(kind: glassKind), isInteractive: false, transition: componentTransition)
         
         return availableSize
     }

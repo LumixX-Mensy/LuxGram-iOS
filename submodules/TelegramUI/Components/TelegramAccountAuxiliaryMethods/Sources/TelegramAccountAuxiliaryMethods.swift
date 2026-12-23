@@ -58,6 +58,8 @@ public func makeTelegramAccountAuxiliaryMethods(uploadInBackground: ((Postbox, M
             return fetchLocalFileAudioMediaResource(resource: resource)
         } else if let resource = resource as? LocalFileGifMediaResource {
             return fetchLocalFileGifMediaResource(resource: resource)
+        } else if let photoLibraryResource = resource as? PhotoLibraryMediaResource, photoLibraryResource.original {
+            return luxFetchOriginalPhoto(localIdentifier: photoLibraryResource.localIdentifier)
         } else if let photoLibraryResource = resource as? PhotoLibraryMediaResource {
             return postbox.transaction { transaction -> Bool in
                 var useExif = true
