@@ -130,7 +130,10 @@ extension ChatControllerImpl {
         case .toggleSideList:
             self.toggleSideList()
         case .cancelMessageSelection:
-            self.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } })
+            self.updateChatPresentationInterfaceState(animated: true, interactive: true, { state in
+                let state = state.reportReason?.option == luxExceptionsOption ? state.updatedReportReason(nil) : state
+                return state.updatedInterfaceState { $0.withoutSelectionState() }
+            })
         case .clearHistory:
             guard !self.presentAccountFrozenInfoIfNeeded() else {
                 return
@@ -270,6 +273,16 @@ extension ChatControllerImpl {
                         }
                     }
                     
+                    // LuxGram: whoever may delete messages can empty the chat for everybody, however large it is.
+                    let luxClearForEveryone: ClearType?
+                    if let channel = chatPeer as? TelegramChannel, channel.luxCanClearForEveryone {
+                        luxClearForEveryone = .channel
+                    } else if let group = chatPeer as? TelegramGroup, group.luxCanClearForEveryone {
+                        luxClearForEveryone = .group
+                    } else {
+                        luxClearForEveryone = canClearForEveryone
+                    }
+                    
                     var actions: [AlertScreen.Action] = []
                     let clearAlertController: AlertScreen
                     
@@ -298,10 +311,10 @@ extension ChatControllerImpl {
                         clearAlertController = deleteChatPeerAlertScreen(context: strongSelf.context, peer: EnginePeer(mainPeer), chatPeer: EnginePeer(chatPeer), action: nil, title: strongSelf.presentationData.strings.ScheduledMessages_Title, actions: actions)
                     } else {
                         var alertAction: DeleteChatPeerAction?
-                        if let _ = canClearForMyself ?? canClearForEveryone {
+                        if let _ = canClearForMyself ?? luxClearForEveryone {
                             alertAction = .clearHistory(canClearCache: canClearCache)
                             
-                            if let canClearForEveryone = canClearForEveryone {
+                            if let canClearForEveryone = luxClearForEveryone {
                                 let text: String
                                 let confirmationText: String
                                 switch canClearForEveryone {
@@ -330,6 +343,11 @@ extension ChatControllerImpl {
                                         ]
                                     )
                                     strongSelf.present(alertController, in: .window(.root))
+                                }))
+                            }
+                            if EnginePeer(chatPeer).luxCanClearForEveryone {
+                                actions.append(AlertScreen.Action(title: luxString(strongSelf.presentationData.strings, en: "Clear, Except…", ru: "Очистить, кроме…"), action: { [weak self] in
+                                    self?.luxChooseExceptions()
                                 }))
                             }
                             if let canClearForMyself = canClearForMyself {

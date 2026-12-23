@@ -76,7 +76,14 @@ final class ChatMessageReportInputPanelNode: ChatInputPanelNode {
         if self.presentationInterfaceState != interfaceState {
             self.presentationInterfaceState = interfaceState
             
-            let string = NSAttributedString(string: self.strings.Conversation_ReportMessages, font: Font.regular(17.0), textColor: self.theme.chat.inputPanel.panelControlAccentColor)
+            let title: String
+            if interfaceState.reportReason?.option == luxExceptionsOption {
+                let count = interfaceState.interfaceState.selectionState?.selectedIds.count ?? 0
+                title = luxString(self.strings, en: "Clear, Except", ru: "Очистить, кроме") + (count == 0 ? "…" : " \(count)")
+            } else {
+                title = self.strings.Conversation_ReportMessages
+            }
+            let string = NSAttributedString(string: title, font: Font.regular(17.0), textColor: self.theme.chat.inputPanel.panelControlAccentColor)
             let updated: Bool
             if let current = self.reportButton.attributedTitle(for: []) {
                 updated = !current.isEqual(to: string)

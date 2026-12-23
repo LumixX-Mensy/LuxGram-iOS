@@ -6,8 +6,11 @@ import LegacyComponents
 import MediaEditor
 import MediaPickerUI
 import TooltipUI
-import SliderComponent
 import ChatMediaSend
+import Photos
+import SwiftSignalKit
+import TelegramCore
+import TelegramPresentationData
 
 public let chatMediaEditorVideoQualityPresets: [MediaQualityPreset] = [.compressedVeryLow, .compressedLow, .compressedMedium, .compressedHigh, .compressedVeryHigh]
 
@@ -128,89 +131,8 @@ public func chatMediaEditorDisabledToolbarTabs(isVideo: Bool, values: MediaEdito
     return tabs
 }
 
-func chatMediaEditorVideoQualityInfoString(values: MediaEditorValues, preset: MediaQualityPreset, duration: Double) -> String {
-    let dimensions = chatMediaEditorVideoFileDimensions(values: values.withUpdatedQualityPreset(preset), duration: duration)
-    let legacyPreset = TGMediaVideoConversionPreset(rawValue: UInt32(chatMediaEditorLegacyVideoPreset(preset)))
-    let estimatedSize = TGMediaVideoConverter.estimatedSize(for: legacyPreset, duration: duration, hasAudio: true)
-    let sizeString = TGStringUtils.string(forFileSize: Int64(estimatedSize), precision: 1) ?? ""
-    return "MP4 • ~\(sizeString) • \(dimensions.width)x\(dimensions.height)"
-}
-
-let chatMediaEditorQualityPanelSize: CGFloat = 75.0
+let chatMediaEditorQualityPanelSize: CGFloat = 150.0
 let chatMediaEditorQualityPanelTopInset: CGFloat = 7.0
-private let chatMediaEditorQualitySliderMargin: CGFloat = 15.0
-
-final class ChatMediaEditorQualityPanelView: UIView {
-    private let titleLabel = UILabel()
-    private let valueLabel = UILabel()
-    private let slider = ComponentView<Empty>()
-    var selectionUpdated: ((MediaQualityPreset) -> Void)?
-    var trackingUpdated: ((Bool) -> Void)?
-
-    init(title: String) {
-        super.init(frame: .zero)
-        self.backgroundColor = UIColor(white: 0.0, alpha: 0.9)
-        self.clipsToBounds = true
-
-        let font = UIFont.boldSystemFont(ofSize: 13.0)
-        self.titleLabel.font = font
-        self.titleLabel.textColor = .white
-        self.titleLabel.textAlignment = .left
-        self.titleLabel.text = title
-        self.addSubview(self.titleLabel)
-
-        self.valueLabel.font = font
-        self.valueLabel.textColor = TGPhotoEditorInterfaceAssets.accentColor()
-        self.valueLabel.textAlignment = .right
-        self.addSubview(self.valueLabel)
-    }
-
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    func update(presets: [MediaQualityPreset], selected: MediaQualityPreset, size: CGSize, transition: ComponentTransition) {
-        self.valueLabel.text = chatMediaEditorVideoQualityTitle(selected)
-        self.titleLabel.frame = CGRect(x: chatMediaEditorQualitySliderMargin + 6.0, y: 4.0, width: 160.0, height: 20.0)
-        self.valueLabel.frame = CGRect(x: size.width - chatMediaEditorQualitySliderMargin - 100.0 - 6.0, y: 4.0, width: 100.0, height: 20.0)
-
-        let sliderMargin = chatMediaEditorQualitySliderMargin + 7.0
-        let selectedIndex = presets.firstIndex(of: selected) ?? 0
-        let sliderSize = self.slider.update(
-            transition: transition,
-            component: AnyComponent(SliderComponent(
-                content: .discrete(SliderComponent.Discrete(
-                    valueCount: presets.count,
-                    value: selectedIndex,
-                    markPositions: true,
-                    valueUpdated: { [weak self] index in
-                        guard let self, index >= 0, index < presets.count else {
-                            return
-                        }
-                        self.selectionUpdated?(presets[index])
-                    }
-                )),
-                useNative: true,
-                trackBackgroundColor: UIColor(rgb: 0xffffff, alpha: 0.1),
-                trackForegroundColor: UIColor(rgb: 0xffffff),
-                trackHeight: 6.0,
-                displaysBorderOnTracking: true,
-                isTrackingUpdated: { [weak self] isTracking in
-                    self?.trackingUpdated?(isTracking)
-                }
-            )),
-            environment: {},
-            containerSize: CGSize(width: max(0.0, size.width - sliderMargin * 2.0), height: 44.0)
-        )
-        if let sliderView = self.slider.view {
-            if sliderView.superview == nil {
-                self.addSubview(sliderView)
-            }
-            transition.setFrame(view: sliderView, frame: CGRect(origin: CGPoint(x: sliderMargin, y: 35.0 - sliderSize.height / 2.0), size: sliderSize))
-        }
-    }
-}
-
 extension ChatMediaEditorScreen.Node {
     var showsQualityTab: Bool {
         return chatMediaEditorShowsQualityTab(isGallery: self.isGallery, hasCaptionModel: self.captionModel != nil, isAnimation: self.pageModel.currentItem.isAnimation)
@@ -224,15 +146,78 @@ extension ChatMediaEditorScreen.Node {
         guard self.subject.isVideo else {
             return 0
         }
+        if self.luxGoesAsOriginal {
+            return 6
+        }
         return chatMediaEditorToolbarVideoPreset(values: self.mediaEditor.values, fallback: chatMediaEditorPreferredVideoQualityPreset())
     }
 
-    var qualityInfoString: String? {
-        guard self.isEditingQuality, let selection = self.qualitySelection else {
-            return nil
+    /// Only a video of the library can go as it is, one that was just filmed is a file of ours.
+    private var luxOffersOriginal: Bool {
+        guard self.subject.isVideo, self.pageModel.store.luxAllowsOriginal, case .asset = self.pageModel.currentItem.source else {
+            return false
         }
-        let duration = self.mediaEditor.originalDuration ?? self.mediaEditor.duration ?? 0.0
-        return chatMediaEditorVideoQualityInfoString(values: self.mediaEditor.values, preset: selection, duration: duration)
+        return true
+    }
+
+    private var luxQualityPresets: [MediaQualityPreset] {
+        let presets = chatMediaEditorVideoQualityPickerPresets(dimensions: self.mediaEditor.values.originalDimensions.cgSize)
+        return self.luxOffersOriginal ? presets + [.passthrough] : presets
+    }
+
+    private var luxGoesAsOriginal: Bool {
+        return self.luxOffersOriginal && self.pageModel.store.luxSendsOriginal(self.pageModel.currentItem.uniqueId)
+    }
+
+    var luxQualityKinds: [LuxQualityKind] {
+        guard self.isEditingQuality else {
+            return []
+        }
+        let presets = self.luxQualityPresets
+        return LuxQualityKind.allCases.filter { kind in
+            return presets.contains(where: { LuxQualityKind(preset: $0) == kind })
+        }
+    }
+
+    /// The best size of this kind. Pressed once more, the next smaller one of the same kind, and round again.
+    func luxQualityKindPressed(_ kind: LuxQualityKind) {
+        let presets = self.luxQualityPresets
+        guard self.isEditingQuality, let selection = self.qualitySelection, let best = presets.lastIndex(where: { LuxQualityKind(preset: $0) == kind }) else {
+            return
+        }
+        var index = best
+        if LuxQualityKind(preset: selection) == kind, let current = presets.firstIndex(of: selection), current > 0, LuxQualityKind(preset: presets[current - 1]) == kind {
+            index = current - 1
+        }
+        guard presets[index] != selection else {
+            return
+        }
+        HapticFeedback().tap()
+        self.qualitySelection = presets[index]
+        self.requestLayout(transition: .immediate)
+    }
+
+    private func luxQualityStops(originalSize: Int64) -> [LuxQualityStop] {
+        let values = self.mediaEditor.values
+        let fullDuration = self.mediaEditor.originalDuration ?? self.mediaEditor.duration ?? 0.0
+        let duration = values.videoTrimRange.flatMap { $0.upperBound - $0.lowerBound } ?? fullDuration
+        let weight: (MediaQualityPreset) -> String = { preset in
+            let legacyPreset = TGMediaVideoConversionPreset(rawValue: UInt32(chatMediaEditorLegacyVideoPreset(preset)))
+            let size = TGMediaVideoConverter.estimatedSize(for: legacyPreset, duration: duration, hasAudio: true)
+            return "≈" + (TGStringUtils.string(forFileSize: Int64(size), precision: 1) ?? "")
+        }
+        let strings = self.context.sharedContext.currentPresentationData.with { $0 }.strings
+        return self.luxQualityPresets.map { preset in
+            if preset == .passthrough {
+                let title = luxString(strings, en: "Original", ru: "Исходное")
+                if chatMediaEditorValuesHaveVisualEdits(values) {
+                    let best = luxBestVideoPreset(dimensions: values.originalDimensions.cgSize)
+                    return LuxQualityStop(preset: preset, title: title, dimensions: chatMediaEditorVideoFileDimensions(values: values.withUpdatedQualityPreset(best), duration: fullDuration), weight: weight(best))
+                }
+                return LuxQualityStop(preset: preset, title: title, dimensions: values.originalDimensions, weight: originalSize > 0 ? (TGStringUtils.string(forFileSize: originalSize, precision: 1) ?? "") : "")
+            }
+            return LuxQualityStop(preset: preset, title: chatMediaEditorVideoQualityTitle(preset), dimensions: chatMediaEditorVideoFileDimensions(values: values.withUpdatedQualityPreset(preset), duration: fullDuration), weight: weight(preset))
+        }
     }
 
     func qualityTabPressed() {
@@ -264,10 +249,22 @@ extension ChatMediaEditorScreen.Node {
         }
         let values = self.mediaEditor.values
         self.toolStartValues = values
-        self.qualitySelection = chatMediaEditorVideoQualityPickerInitialPreset(values: values, fallback: chatMediaEditorPreferredVideoQualityPreset())
+        self.qualitySelection = self.luxGoesAsOriginal ? .passthrough : chatMediaEditorVideoQualityPickerInitialPreset(values: values, fallback: chatMediaEditorPreferredVideoQualityPreset())
 
         let title = self.context.sharedContext.currentPresentationData.with { $0 }.strings.PhotoEditor_QualityTool
-        let panelView = ChatMediaEditorQualityPanelView(title: title)
+        let panelView = LuxQualityPanelView(title: title)
+        if self.luxOffersOriginal, case let .asset(asset) = self.pageModel.currentItem.source {
+            Queue.concurrentDefaultQueue().async { [weak self, weak panelView] in
+                let size = luxOriginalFileSize(asset)
+                Queue.mainQueue().async {
+                    guard let self, let panelView, self.qualityPanelView === panelView else {
+                        return
+                    }
+                    panelView.originalSize = size
+                    self.requestLayout(transition: .immediate)
+                }
+            }
+        }
         panelView.selectionUpdated = { [weak self] preset in
             guard let self, self.isEditingQuality, self.qualitySelection != preset else {
                 return
@@ -301,7 +298,19 @@ extension ChatMediaEditorScreen.Node {
         guard self.isEditingQuality, let selection = self.qualitySelection else {
             return
         }
-        if let values = chatMediaEditorCommitVideoQuality(values: self.mediaEditor.values, preset: selection, fallback: chatMediaEditorPreferredVideoQualityPreset(), defaults: .standard) {
+        let uniqueId = self.pageModel.currentItem.uniqueId
+        if self.luxOffersOriginal {
+            self.pageModel.store.luxNoteOriginal(selection == .passthrough, for: uniqueId)
+        }
+        if selection == .passthrough {
+            // Without a size of its own it counts as unchanged and goes as the file of the library.
+            if let baseline = self.pageModel.store.qualityPresetBaseline(for: uniqueId), self.mediaEditor.values.qualityPreset != baseline {
+                self.mediaEditor.values = self.mediaEditor.values.withUpdatedQualityPreset(baseline)
+                self.selectionEditCommitted()
+            } else {
+                self.toolStartValues = nil
+            }
+        } else if let values = chatMediaEditorCommitVideoQuality(values: self.mediaEditor.values, preset: selection, fallback: chatMediaEditorPreferredVideoQualityPreset(), defaults: .standard) {
             self.mediaEditor.values = values
             self.selectionEditCommitted()
         } else {
@@ -353,8 +362,7 @@ extension ChatMediaEditorScreen.Node {
         transition.updateBounds(layer: panelView.layer, bounds: CGRect(origin: .zero, size: contentSize))
         transition.updatePosition(layer: panelView.layer, position: CGPoint(x: panelFrame.midX, y: panelFrame.midY))
         transition.updateTransform(layer: panelView.layer, transform: CGAffineTransform(rotationAngle: rotation))
-        let presets = chatMediaEditorVideoQualityPickerPresets(dimensions: self.mediaEditor.values.originalDimensions.cgSize)
-        panelView.update(presets: presets, selected: selection, size: contentSize, transition: ComponentTransition(transition))
+        panelView.update(stops: self.luxQualityStops(originalSize: panelView.originalSize), selected: selection, size: contentSize)
     }
 
     private func presentPhotoQualityTooltip(isHighQuality: Bool) {

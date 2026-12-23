@@ -7708,12 +7708,15 @@ struct ClearPeerHistory {
                 canClearForEveryone = .group
             case .admin, .member:
                 canClearForMyself = .group
-                canClearForEveryone = nil
+                canClearForEveryone = group.luxCanClearForEveryone ? .group : nil
             }
         } else if case let .channel(channel) = chatPeer {
             var canDeleteHistory = false
             if let cachedData = cachedData as? CachedChannelData {
                 canDeleteHistory = cachedData.flags.contains(.canDeleteHistory)
+            }
+            if channel.luxCanClearForEveryone {
+                canDeleteHistory = true
             }
             
             var canDeleteLocally = true

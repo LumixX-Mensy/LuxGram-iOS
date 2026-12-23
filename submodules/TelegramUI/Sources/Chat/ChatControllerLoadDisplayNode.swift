@@ -1790,7 +1790,9 @@ extension ChatControllerImpl {
             }
         }, reportSelectedMessages: { [weak self] in
             if let strongSelf = self, let messageIds = strongSelf.presentationInterfaceState.interfaceState.selectionState?.selectedIds, !messageIds.isEmpty {
-                if let reportReason = strongSelf.presentationInterfaceState.reportReason {
+                if strongSelf.presentationInterfaceState.reportReason?.option == luxExceptionsOption {
+                    strongSelf.luxClear(except: messageIds)
+                } else if let reportReason = strongSelf.presentationInterfaceState.reportReason {
                     let presentationData = strongSelf.presentationData
                     strongSelf.updateChatPresentationInterfaceState(animated: true, interactive: true, { $0.updatedInterfaceState { $0.withoutSelectionState() } }, completion: { _ in
                         let _ = (strongSelf.context.engine.messages.reportContent(subject: .messages(Array(messageIds)), option: reportReason.option, message: reportReason.message)

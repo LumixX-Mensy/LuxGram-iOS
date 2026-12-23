@@ -304,6 +304,14 @@ private struct LuxOriginalFile {
     }
 }
 
+/// How much the file in the library weighs, zero when it is not known.
+public func luxOriginalFileSize(_ asset: PHAsset) -> Int64 {
+    let isVideo = asset.mediaType == .video
+    let resources = PHAssetResource.assetResources(for: asset)
+    let current = resources.first(where: { $0.type == (isVideo ? .fullSizeVideo : .fullSizePhoto) }) ?? resources.first(where: { $0.type == (isVideo ? .video : .photo) })
+    return (current?.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0
+}
+
 /// Whether a photo goes as a file: only a file is not compressed again by the server. What such a file cannot be,
 /// hidden, disappearing or paid, goes as usual.
 private func luxPhotoGoesAsFile(_ item: ChatMediaSendItem, planned: ChatMediaSendPlannedItem) -> Bool {

@@ -522,7 +522,12 @@ private func _internal_clearHistory(transaction: Transaction, postbox: Postbox, 
                     }
                 }
             } else {
-                return requestClearHistory(postbox: postbox, network: network, stateManager: stateManager, inputPeer: inputPeer, maxId: operation.topMessageId.id, justClear: true, minTimestamp: operation.minTimestamp, maxTimestamp: operation.maxTimestamp, type: operation.type, once: once)
+                let clearing = requestClearHistory(postbox: postbox, network: network, stateManager: stateManager, inputPeer: inputPeer, maxId: operation.topMessageId.id, justClear: true, minTimestamp: operation.minTimestamp, maxTimestamp: operation.maxTimestamp, type: operation.type, once: once)
+                if peer.id.namespace == Namespaces.Peer.CloudGroup && operation.type == .forEveryone && operation.threadId == nil && operation.minTimestamp == nil && operation.maxTimestamp == nil {
+                    return clearing
+                    |> then(luxClearForEveryone(network: network, stateManager: stateManager, peer: peer))
+                }
+                return clearing
             }
         } else {
             return .complete()
@@ -610,6 +615,10 @@ private func _internal_clearHistory(transaction: Transaction, postbox: Postbox, 
                 |> mapToSignal { updates -> Signal<Void, NoError> in
                     if let updates = updates {
                         stateManager.addUpdates(updates)
+                    }
+                    if operation.type == .forEveryone {
+                        // LuxGram: Telegram refuses this for a large chat, the rest goes in parts.
+                        return luxClearForEveryone(network: network, stateManager: stateManager, peer: peer)
                     }
                     return .complete()
                 }

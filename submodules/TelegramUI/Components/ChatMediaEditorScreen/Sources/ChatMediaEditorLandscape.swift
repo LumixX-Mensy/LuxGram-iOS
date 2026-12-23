@@ -9,7 +9,7 @@ public enum ChatMediaEditorToolbarSide: Equatable {
 
 public let chatMediaEditorLandscapeColumnWidth: CGFloat = 49.0
 public let chatMediaEditorLandscapeToolsPanelWidth: CGFloat = 220.0
-public let chatMediaEditorLandscapeQualityPanelWidth: CGFloat = 75.0
+public let chatMediaEditorLandscapeQualityPanelWidth: CGFloat = 143.0
 
 public func chatMediaEditorToolbarSide(size: CGSize, orientation: UIInterfaceOrientation?, isTablet: Bool) -> ChatMediaEditorToolbarSide? {
     if isTablet || size.width <= size.height {

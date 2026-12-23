@@ -181,7 +181,7 @@ extension ProfileSnapshot {
             autoDeleteSeconds: autoDeleteSeconds,
             // A broadcast never clears for the viewer alone (`ClearPeerHistory`).
             canClearForMe: false,
-            canClearForEveryone: canDeleteHistory,
+            canClearForEveryone: canDeleteHistory || channel.luxCanClearForEveryone,
             leaveInHeader: buttonKeys.contains(.leave),
             canDeleteHistory: canDeleteHistory
         )

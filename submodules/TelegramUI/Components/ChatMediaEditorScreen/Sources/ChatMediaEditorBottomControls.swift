@@ -117,12 +117,14 @@ public enum ChatMediaEditorBottomControlsAction: Equatable {
     case tab(TGPhotoEditorTab)
     case tools(ChatMediaEditorToolsTab)
     case paint(ChatMediaEditorPaintTab)
+    case luxQuality(LuxQualityKind)
 }
 
 public enum ChatMediaEditorBottomControlsContent: Equatable {
     case icon(String)
     case quality(isPhoto: Bool, highQuality: Bool, preset: Int)
     case paintMode(ChatMediaEditorPaintTab)
+    case luxQuality(LuxQualityKind)
 }
 
 public struct ChatMediaEditorBottomControlsMiddleItem: Equatable {
@@ -210,7 +212,9 @@ public func chatMediaEditorBottomControlsItems(
     highlightedTabs: TGPhotoEditorTab,
     disabledTabs: TGPhotoEditorTab,
     qualityHighQuality: Bool,
-    qualityPreset: Int
+    qualityPreset: Int,
+    luxQualityKinds: [LuxQualityKind] = [],
+    luxSelectedQualityKind: LuxQualityKind? = nil
 ) -> ChatMediaEditorBottomControlsItems {
     switch mode {
     case let .gallery(activeTab):
@@ -271,7 +275,16 @@ public func chatMediaEditorBottomControlsItems(
         }
         return ChatMediaEditorBottomControlsItems(left: .close, middle: middle, selectedId: chatMediaEditorBottomControlsPaintId(selected), right: .check, middleSpacing: chatMediaEditorBottomControlsPaintSpacing)
     case .quality:
-        return ChatMediaEditorBottomControlsItems(left: .close, middle: [], selectedId: nil, right: .check)
+        let middle = luxQualityKinds.map { kind in
+            return ChatMediaEditorBottomControlsMiddleItem(
+                id: "quality.\(kind.rawValue)",
+                action: .luxQuality(kind),
+                content: .luxQuality(kind),
+                isHighlighted: false,
+                isDisabled: false
+            )
+        }
+        return ChatMediaEditorBottomControlsItems(left: .close, middle: middle, selectedId: luxSelectedQualityKind.flatMap { "quality.\($0.rawValue)" }, right: .check, middleSpacing: chatMediaEditorBottomControlsPaintSpacing)
     }
 }
 

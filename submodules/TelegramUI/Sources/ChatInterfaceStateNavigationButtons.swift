@@ -36,7 +36,7 @@ func leftNavigationButtonForChatInterfaceState(_ presentationInterfaceState: Cha
                     if case .broadcast = peer.info {
                         title = strings.Conversation_ClearChannel
                     }
-                    if peer.hasPermission(.changeInfo) {
+                    if peer.hasPermission(.changeInfo) || peer.luxCanClearForEveryone {
                         canClear = true
                     } else {
                         canClear = false
