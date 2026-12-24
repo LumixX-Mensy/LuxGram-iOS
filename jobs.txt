@@ -1,0 +1,16 @@
+build: success 2026-12-24T00:58:49Z 2026-12-24T02:14:57Z
+   1 Set up job: success 2026-12-24T00:58:49Z 2026-12-24T00:58:50Z
+   2 Look for the keys: success 2026-12-24T00:58:50Z 2026-12-24T00:58:51Z
+   3 Run actions/checkout@v5: success 2026-12-24T00:58:51Z 2026-12-24T01:00:07Z
+   4 Choose Xcode: success 2026-12-24T01:00:07Z 2026-12-24T01:01:25Z
+   5 Take what was built before: success 2026-12-24T01:01:25Z 2026-12-24T01:02:41Z
+   6 Make the settings and the self-signed files: success 2026-12-24T01:02:41Z 2026-12-24T01:02:42Z
+   7 Build: success 2026-12-24T01:02:42Z 2026-12-24T02:12:45Z
+   8 Keep what is built: success 2026-12-24T02:12:45Z 2026-12-24T02:14:33Z
+   9 Run actions/upload-artifact@v4: success 2026-12-24T02:14:33Z 2026-12-24T02:14:39Z
+   18 Post Run actions/checkout@v5: success 2026-12-24T02:14:39Z 2026-12-24T02:14:43Z
+   19 Complete job: success 2026-12-24T02:14:43Z 2026-12-24T02:14:54Z
+report: null 2026-12-24T02:15:04Z null
+   1 Set up job: success 2026-12-24T02:15:05Z 2026-12-24T02:15:05Z
+   2 Run mkdir log && cd log && git init -q: null 2026-12-24T02:15:05Z null
+Give it to everybody: skipped 2026-12-24T02:14:57Z 2026-12-24T02:14:57Z
