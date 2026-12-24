@@ -13,6 +13,8 @@ import AppBundle
 import LocalizedPeerData
 import TooltipUI
 import TelegramNotices
+import SaveToCameraRoll
+import UndoUI
 
 private func galleryMediaForMedia(media: Media) -> Media? {
     if let media = media as? TelegramMediaImage {
@@ -238,6 +240,30 @@ public final class SecretMediaPreviewController: ViewController {
         self.centralItemAttributesDisposable.dispose()
     }
     
+    /// LuxGram: the button that tells the sender that the photo was opened, while it still can burn.
+    private func luxUpdateBurnButton() {
+        let canBurn = self.messageView?.message?.luxCanBurn ?? false
+        if canBurn {
+            if self.navigationItem.rightBarButtonItem == nil {
+                self.navigationItem.rightBarButtonItem = UIBarButtonItem(title: luxString(self.presentationData.strings, en: "Burn", ru: "Сжечь"), style: .plain, target: self, action: #selector(self.luxBurnPressed))
+            }
+        } else if self.navigationItem.rightBarButtonItem != nil {
+            self.navigationItem.rightBarButtonItem = nil
+        }
+    }
+
+    @objc private func luxBurnPressed() {
+        let presentationData = self.presentationData
+        let _ = (self.context.engine.messages.luxBurnOnceMedia(messageId: self.messageId)
+        |> deliverOnMainQueue).startStandalone(next: { [weak self] burnt in
+            guard let self, burnt else {
+                return
+            }
+            let text = luxString(presentationData.strings, en: "Burned: the sender sees that you opened it. It stays with you.", ru: "Сожжено: отправитель видит, что ты открыл(а). У тебя всё осталось.")
+            self.present(UndoOverlayController(presentationData: presentationData, content: .info(title: nil, text: text, timeout: nil, customUndoText: nil), elevatedLayout: false, action: { _ in return false }), in: .window(.root))
+        })
+    }
+
     @objc func donePressed() {
         self.dismiss(forceAway: false)
     }
@@ -457,7 +483,7 @@ public final class SecretMediaPreviewController: ViewController {
             }
         }
         
-        if self.currentNodeMessageIsViewOnce {
+        if self.currentNodeMessageIsViewOnce, self.messageView?.message?.luxKeepsOnceMedia != true {
             let _ = (ApplicationSpecificNotice.incrementViewOnceTooltip(accountManager: self.context.sharedContext.accountManager)
             |> deliverOnMainQueue).start(next: { [weak self] count in
                 guard let self else {
@@ -500,6 +526,7 @@ public final class SecretMediaPreviewController: ViewController {
     }
     
     private func applyMessageView() {
+        self.luxUpdateBurnButton()
         var message: Message?
         if let messageView = self.messageView, let m = messageView.message {
             message = m
@@ -549,6 +576,7 @@ public final class SecretMediaPreviewController: ViewController {
                     self?.didSetReady = true
                 }
                 self._ready.set(ready |> map { true })
+                luxSaveOpenedOnceMedia(context: self.context, message: message)
                 self.markMessageAsConsumedDisposable.set(self.context.engine.messages.markMessageContentAsConsumedInteractively(messageId: message.id).start())
             } else {
                 var beginTimeAndTimeout: (Double, Double, Bool)?

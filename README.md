@@ -17,7 +17,7 @@ You need an iPhone with iOS 15 or later (iPhone 6s and newer), a computer for th
 **Once, on a Windows computer**
 
 1. Install [iTunes from Apple](https://www.apple.com/itunes/download/win64): without it the computer does not see the iPhone.
-2. Install [iloader](https://github.com/nab138/iloader/releases/latest). [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) itself recommends it.
+2. Install [iloader](https://github.com/nab138/iloader/releases/latest). [SideStore](https://docs.sidestore.io/docs/installation/prerequisites) itself recommends it. Since 22 December 2026 Apple refuses the sign-in of iloader up to 2.4.5: error −29004. You need a newer one. Another way: take `LuxGram-iOS-….ipa` from the page Releases and install it with [Sideloadly](https://sideloadly.io), then SideStore is not needed.
 3. Connect the iPhone with a cable and tap Trust on it.
 4. Sign in to iloader with your Apple ID, choose the iPhone and press SideStore (Stable).
 
@@ -35,7 +35,7 @@ https://raw.githubusercontent.com/LumixX-Mensy/LuxGram-iOS/updates/apps.json
 
 6. Tap LuxGram and install it. New versions appear in the same place.
 
-With a free Apple ID the app has to be renewed every seven days: turn on LocalDevVPN, open SideStore and tap Refresh All. Apple does not deliver notifications to a closed app with a free Apple ID. Widgets and the Share menu do not work in this build either.
+With a free Apple ID the app has to be renewed every seven days: turn on LocalDevVPN, open SideStore and tap Refresh All. Apple does not deliver notifications to a closed app with a free Apple ID, so LuxGram looks for new messages itself when iOS allows it, and they come late. Widgets and the Share menu do not work in this build either.
 
 ## Features
 
@@ -57,6 +57,12 @@ With a free Apple ID the app has to be renewed every seven days: turn on LocalDe
 
 - Ten styles: Classic, Bright day, Night, Dark blue, Arctic, Hacker, Snowfall with falling snow, Sunset, GTA 6 and Liquid glass.
 - An app icon in eight colors.
+
+**Voice changer**
+
+- Five voices for voice and video messages: child, girl, man, rough man and demon. The voice is chosen in the settings or with the mask button while you record.
+- An artificial voice says your words, your own one isn't in the message at all, so no program can bring it back. The words, the accent and the manner of speaking stay: somebody who knows you well may guess by them.
+- Everything happens on your device, the sound isn't sent anywhere for this.
 
 **Video messages**
 

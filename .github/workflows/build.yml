@@ -1,6 +1,6 @@
 # Builds LuxGram for iPhone. With the secrets API_ID and API_HASH the finished file comes out on the page "Releases",
 # in a fork it is at the bottom of the page of the run.
-# Without them the sources are only checked: they are built, and there is no file.
+# Without them you get a file without keys. It starts to work after build-system/luxgram/keys.py has put your keys into it.
 name: Build
 
 # GitHub does not start this after a push that replaces the whole history. Then press Run workflow on the page Actions.
@@ -33,7 +33,7 @@ jobs:
           READY: ${{ secrets.API_ID != '' && secrets.API_HASH != '' }}
         run: |
           echo "ready=$READY" >> "$GITHUB_OUTPUT"
-          [ "$READY" = true ] || echo "::notice::There are no keys, so the sources are only checked. For a finished file add the secrets API_ID and API_HASH in Settings - Secrets and variables - Actions. You get them at https://my.telegram.org"
+          [ "$READY" = true ] || echo "::notice::There are no keys, so the file comes out without them. For a finished file add the secrets API_ID and API_HASH in Settings - Secrets and variables - Actions. You get them at https://my.telegram.org"
 
       - uses: actions/checkout@v5
         with:
@@ -45,6 +45,18 @@ jobs:
           XCODE_VERSION=$(python3 -c 'import json; print(json.load(open("versions.json"))["xcode"])')
           sudo xcode-select -s "/Applications/Xcode_$XCODE_VERSION.app/Contents/Developer"
           xcodebuild -version
+          # The other versions of Xcode take the room that the build needs.
+          for other in /Applications/Xcode*.app; do
+            [ -L "$other" ] || [ "$(cd "$other" && pwd -P)" = "$(cd "$(xcode-select -p)/../.." && pwd -P)" ] || sudo rm -rf "$other"
+          done
+          df -h /
+
+      - name: Take what was built before
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/luxgram-cache
+          key: bazel-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: bazel-
 
       - name: Make the settings and the self-signed files
         env:
@@ -71,9 +83,12 @@ jobs:
           security find-identity -p codesigning luxgram.keychain
 
       - name: Build
+        id: build
+        timeout-minutes: 300
         run: |
           python3 -u build-system/Make/Make.py \
             --bazelUserRoot="$HOME/bazel" \
+            --cacheDir="$HOME/luxgram-cache" \
             build \
             --configurationPath=build-input/luxgram.json \
             --codesigningInformationPath=build-input/signing \
@@ -88,10 +103,16 @@ jobs:
           zip -qry ../build/artifacts/LuxGram.ipa Payload
           ls -la ../build/artifacts/LuxGram.ipa
 
-      - uses: actions/upload-artifact@v4
-        if: steps.keys.outputs.ready == 'true'
+      - name: Keep what is built
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v4
         with:
-          name: LuxGram
+          path: ~/luxgram-cache
+          key: bazel-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.keys.outputs.ready == 'true' && 'LuxGram' || 'LuxGram-without-keys' }}
           path: build/artifacts/LuxGram.ipa
           if-no-files-found: error
 

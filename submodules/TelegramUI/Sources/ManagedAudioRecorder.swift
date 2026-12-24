@@ -10,6 +10,7 @@ import OpusBinding
 import ChatPresentationInterfaceState
 import AudioWaveform
 import FFMpegBinding
+import LuxVoice
 
 private let kOutputBus: UInt32 = 0
 private let kInputBus: UInt32 = 1
@@ -171,6 +172,17 @@ final class ManagedAudioRecorderContext {
     private var currentPeakCount: Int = 0
     private var peakCompressionFactor: Int = 1
     
+    /// Who speaks, see `LuxVoiceChanger`. Zero is the user's own voice.
+    private var luxVoice: Int32
+    private var luxVoiceChanger: LuxVoiceChanger?
+    /// What the microphone gave. It is only here, in memory, so that everything can be said again with another voice.
+    /// Nil when that is not possible: the message is longer than five minutes, or it began in another recorder.
+    private var luxOwnSound: Data?
+    private static let luxBytesPerSecond = 48000 * 2
+    private static let luxLongestOwnSound = luxBytesPerSecond * 60 * 5
+    /// Not while the message is said again: nobody has to see that.
+    private var luxShowsState = true
+    
     private var micLevelPeak: Int16 = 0
     private var micLevelPeakCount: Int = 0
     private var audioLevelPeakUpdate: Double = 0.0
@@ -217,6 +229,11 @@ final class ManagedAudioRecorderContext {
         self.queue = queue
         self.mediaManager = mediaManager
         self.oggWriter = TGOggOpusWriter()
+        
+        let luxVoice = LuxSettings.current.voice
+        self.luxVoice = luxVoice
+        self.luxVoiceChanger = ManagedAudioRecorderContext.luxMakeVoiceChanger(luxVoice)
+        self.luxOwnSound = resumeData == nil ? Data() : nil
         
         if let resumeData {
             self.dataItem = TGDataItem(data: resumeData.compressedData)
@@ -375,6 +392,79 @@ final class ManagedAudioRecorderContext {
         
         self.toneRenderer?.stop()
         self.toneTimer?.invalidate()
+        
+        self.luxForgetOwnSound()
+    }
+    
+    private static func luxMakeVoiceChanger(_ voice: Int32) -> LuxVoiceChanger? {
+        return voice == 0 ? nil : LuxVoiceChanger(voice: Int(voice), rate: 48000.0)
+    }
+    
+    private func luxForgetOwnSound() {
+        if let count = self.luxOwnSound?.count {
+            self.luxOwnSound?.resetBytes(in: 0 ..< count)
+            self.luxOwnSound = nil
+        }
+    }
+    
+    /// The other voice comes a little later than the own one: its rest, for a pause or the end.
+    private func luxFinishVoice() {
+        guard let luxVoiceChanger = self.luxVoiceChanger else {
+            return
+        }
+        let showsState = self.luxShowsState
+        self.luxShowsState = false
+        self.encode(luxVoiceChanger.finishPart())
+        self.luxShowsState = showsState
+    }
+    
+    /// Says the whole message again with another voice. False if it has to keep the voice it has.
+    func setVoice(_ voice: Int32) -> Bool {
+        assert(self.queue.isCurrent())
+        
+        if voice == self.luxVoice {
+            return true
+        }
+        guard let ownSound = self.luxOwnSound else {
+            return false
+        }
+        self.luxVoice = voice
+        let luxVoiceChanger = ManagedAudioRecorderContext.luxMakeVoiceChanger(voice)
+        self.luxVoiceChanger = luxVoiceChanger
+        
+        self.dataItem = TGDataItem()
+        self.oggWriter = TGOggOpusWriter()
+        self.oggWriter.begin(with: self.dataItem)
+        self.audioBuffer = Data()
+        self.compressedWaveformSamples = Data()
+        self.currentPeak = 0
+        self.currentPeakCount = 0
+        self.peakCompressionFactor = 1
+        
+        self.luxShowsState = false
+        ownSound.withUnsafeBytes { rawBytes -> Void in
+            guard let bytes = rawBytes.baseAddress else {
+                return
+            }
+            var offset = 0
+            while offset < rawBytes.count {
+                let count = min(ManagedAudioRecorderContext.luxBytesPerSecond, rawBytes.count - offset)
+                autoreleasepool {
+                    if let luxVoiceChanger {
+                        self.encode(luxVoiceChanger.change(bytes.advanced(by: offset).assumingMemoryBound(to: Int16.self), count: count / 2))
+                    } else {
+                        self.encode(bytes.advanced(by: offset), count: count)
+                    }
+                }
+                offset += count
+            }
+        }
+        if self.paused {
+            self.luxFinishVoice()
+            self.updateResumeData(self.oggWriter.pause())
+        }
+        self.luxShowsState = true
+        return true
     }
     
     private func setupAudioUnit() {
@@ -514,6 +604,15 @@ final class ManagedAudioRecorderContext {
                     self.dataItem = TGDataItem(data: trimmedData)
                     self.oggWriter = TGOggOpusWriter()
                     self.oggWriter.beginAppend(with: self.dataItem)
+                    
+                    if let ownSize = self.luxOwnSound?.count {
+                        let bytesPerSecond = Double(ManagedAudioRecorderContext.luxBytesPerSecond)
+                        let start = min(ownSize, max(0, Int(trimRange.lowerBound * bytesPerSecond / 2.0) * 2))
+                        let end = min(ownSize, max(start, Int(trimRange.upperBound * bytesPerSecond / 2.0) * 2))
+                        let keptSound = self.luxOwnSound.flatMap { Data($0[start ..< end]) }
+                        self.luxForgetOwnSound()
+                        self.luxOwnSound = keptSound
+                    }
                 }
                                           
                 EngineTempBox.shared.dispose(tempSourceFile)
@@ -531,6 +630,7 @@ final class ManagedAudioRecorderContext {
     func stop() {
         assert(self.queue.isCurrent())
         
+        self.luxFinishVoice()
         let state = self.oggWriter.pause()
         
         self.paused = true
@@ -563,6 +663,10 @@ final class ManagedAudioRecorderContext {
         self.audioSessionDisposable = nil
         audioSessionDisposable?.dispose()
         
+        self.updateResumeData(state)
+    }
+    
+    private func updateResumeData(_ state: [AnyHashable: Any]?) {
         if let stateDict = state as? [String: Any] {
             do {
                 let jsonData = try JSONSerialization.data(withJSONObject: stateDict, options: [])
@@ -606,6 +710,33 @@ final class ManagedAudioRecorderContext {
             }
         }
         
+        guard let data = buffer.mData else {
+            return
+        }
+        let dataSize = Int(buffer.mDataByteSize)
+        if let ownSize = self.luxOwnSound?.count {
+            if ownSize + dataSize <= ManagedAudioRecorderContext.luxLongestOwnSound {
+                self.luxOwnSound?.append(data.assumingMemoryBound(to: UInt8.self), count: dataSize)
+            } else {
+                self.luxForgetOwnSound()
+            }
+        }
+        if let luxVoiceChanger = self.luxVoiceChanger {
+            self.encode(luxVoiceChanger.change(data.assumingMemoryBound(to: Int16.self), count: dataSize / 2))
+        } else {
+            self.encode(data, count: dataSize)
+        }
+    }
+    
+    private func encode(_ data: Data) {
+        data.withUnsafeBytes { rawBytes -> Void in
+            if let bytes = rawBytes.baseAddress {
+                self.encode(bytes, count: rawBytes.count)
+            }
+        }
+    }
+    
+    private func encode(_ data: UnsafeRawPointer, count dataSize: Int) {
         let millisecondsPerPacket = 60
         let encoderPacketSizeInBytes = 16000 / 1000 * millisecondsPerPacket * 2
         
@@ -631,10 +762,10 @@ final class ManagedAudioRecorderContext {
                         self.audioBuffer.replaceSubrange(0 ..< takenBytes, with: Data())
                         currentEncoderPacketSize += takenBytes
                     }
-                } else if bufferOffset < Int(buffer.mDataByteSize) {
-                    let takenBytes = min(Int(buffer.mDataByteSize) - bufferOffset, encoderPacketSizeInBytes - currentEncoderPacketSize)
+                } else if bufferOffset < dataSize {
+                    let takenBytes = min(dataSize - bufferOffset, encoderPacketSizeInBytes - currentEncoderPacketSize)
                     if takenBytes != 0 {
-                        memcpy(currentEncoderPacket.advanced(by: currentEncoderPacketSize), buffer.mData?.advanced(by: bufferOffset), takenBytes)
+                        memcpy(currentEncoderPacket.advanced(by: currentEncoderPacketSize), data.advanced(by: bufferOffset), takenBytes)
 
                         bufferOffset += takenBytes
                         currentEncoderPacketSize += takenBytes
@@ -653,7 +784,7 @@ final class ManagedAudioRecorderContext {
                 self.oggWriter.writeFrame(currentEncoderPacket.assumingMemoryBound(to: UInt8.self), frameByteCount: UInt(currentEncoderPacketSize))
                 
                 let timestamp = CACurrentMediaTime()
-                if self.recordingStateUpdateTimestamp == nil || self.recordingStateUpdateTimestamp! < timestamp + 0.1 {
+                if self.luxShowsState && (self.recordingStateUpdateTimestamp == nil || self.recordingStateUpdateTimestamp! < timestamp + 0.1) {
                     self.recordingStateUpdateTimestamp = timestamp
                     self.recordingState.set(.recording(duration: oggWriter.encodedDuration(), durationMediaTimestamp: timestamp))
                 }
@@ -710,7 +841,9 @@ final class ManagedAudioRecorderContext {
                     print("level = \(level), delta = \(delta)")
                 }
                 self.audioLevelPeakUpdate = timestamp*/
-                self.micLevel.set(level)
+                if self.luxShowsState {
+                    self.micLevel.set(level)
+                }
                 self.micLevelPeak = 0
                 self.micLevelPeakCount = 0
             }
@@ -718,6 +851,8 @@ final class ManagedAudioRecorderContext {
     }
     
     func takeData() -> RecordedAudioData? {
+        self.luxFinishVoice()
+        
         // writeFrame(nil) finishes the stream for good: the writer drops every later frame. Finish a copy and
         // put the live writer back from its paused state, so a resumed recording keeps appending.
         let liveState = self.oggWriter.pause()
@@ -909,6 +1044,16 @@ final class ManagedAudioRecorderImpl: ManagedAudioRecorder {
             if let context = self.contextRef?.takeUnretainedValue() {
                 context.updateTrimRange(start: start, end: end, updatedEnd: updatedEnd, apply: apply)
             }
+        }
+    }
+    
+    func setVoice(_ voice: Int32) -> Signal<Bool, NoError> {
+        return Signal { subscriber in
+            self.queue.async {
+                subscriber.putNext(self.contextRef?.takeUnretainedValue().setVoice(voice) ?? false)
+                subscriber.putCompletion()
+            }
+            return EmptyDisposable
         }
     }
     

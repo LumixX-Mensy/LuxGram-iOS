@@ -131,6 +131,8 @@ final class ChatMediaEditorBottomControlsComponent: Component {
                 })
             case let .paintMode(tab):
                 content = .text(paintModeTitle(tab), font: Font.medium(15.0), horizontalInset: chatMediaEditorBottomControlsTextInset)
+            case let .luxQuality(kind):
+                content = .text(kind.rawValue, font: Font.semibold(15.0), horizontalInset: chatMediaEditorBottomControlsTextInset)
             }
             let action = item.action
             var accessibilityLabel: String?
@@ -163,7 +165,7 @@ final class ChatMediaEditorBottomControlsComponent: Component {
                     case .adjustments:
                         accessibilityLabel = strings.VoiceOver_MediaEditor_Adjustments
                     }
-                case .paint:
+                case .paint, .luxQuality:
                     accessibilityLabel = nil
                 }
             }

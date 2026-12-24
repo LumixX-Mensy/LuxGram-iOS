@@ -97,6 +97,8 @@ public func mediaPickerPhotoToolbarQualityIcon(isPhoto: Bool, highQuality: Bool,
             label = "720"
         case 5:
             label = "HD"
+        case 6:
+            label = "OS"
         default:
             label = "480"
         }

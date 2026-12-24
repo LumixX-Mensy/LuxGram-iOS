@@ -2,8 +2,8 @@ import Foundation
 import UIKit
 import Metal
 import Display
+import GlassBackgroundComponent
 import MetalEngine
-import TelegramCore
 
 /// What a `LiquidGlassShapesLayer` draws, supplied by the component that owns it.
 public protocol LiquidGlassShapesSource: AnyObject {
@@ -233,7 +233,7 @@ public final class LiquidGlassShapesLayer: SimpleLayer, MetalEngineSubject {
 
         var wantsGlass = false
         if #available(iOS 26.0, *) {
-            wantsGlass = !self.isFlat && !LuxSettings.current.disableLiquidGlass
+            wantsGlass = !self.isFlat && !GlassBackgroundView.useCustomGlassImpl
         }
         if wantsGlass {
             if self.backdropLayers == nil, let backdropLayers = LiquidGlassBackdropLayers(blurRadius: Constants.glassBlurRadius, scale: Constants.backdropScale) {

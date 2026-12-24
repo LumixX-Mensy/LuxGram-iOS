@@ -134,6 +134,15 @@ API_AVAILABLE(ios(10))
         _apiId = APP_CONFIG_API_ID;
         _apiHash = @(APP_CONFIG_API_HASH);
         
+        // A file that was built without keys gets them afterwards, see build-system/luxgram/keys.py.
+        NSDictionary *info = [NSBundle mainBundle].infoDictionary;
+        NSNumber *apiId = info[@"LuxApiId"];
+        NSString *apiHash = info[@"LuxApiHash"];
+        if ([apiId isKindOfClass:[NSNumber class]] && [apiHash isKindOfClass:[NSString class]]) {
+            _apiId = (int32_t)[apiId intValue];
+            _apiHash = apiHash;
+        }
+        
         _dataDict = [[NSMutableDictionary alloc] init];
         
         if (baseAppBundleId != nil) {

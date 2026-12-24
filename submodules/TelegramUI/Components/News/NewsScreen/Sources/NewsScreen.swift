@@ -201,7 +201,8 @@ public final class NewsScreen: ViewController {
 
     /// The "…" menu, on a long press of the tab bar's item: the header shows only the Compact / Expanded switch.
     override public func tabBarItemContextAction(sourceView: ContextExtractedContentContainingView, gesture: ContextGesture) {
-        let contextController = makeContextController(presentationData: self.presentationData, source: .reference(NewsTabBarContextReferenceContentSource(controller: self, sourceView: sourceView)), items: .single(ContextController.Items(content: .list(self.moreMenuItems()))), recognizer: nil, gesture: gesture)
+        let items = self.moreMenuItems() + luxTabMenuItems(strings: self.presentationData.strings, tab: .news)
+        let contextController = makeContextController(presentationData: self.presentationData, source: .reference(NewsTabBarContextReferenceContentSource(controller: self, sourceView: sourceView)), items: .single(ContextController.Items(content: .list(items))), recognizer: nil, gesture: gesture)
         self.context.sharedContext.mainWindow?.presentInGlobalOverlay(contextController)
     }
 

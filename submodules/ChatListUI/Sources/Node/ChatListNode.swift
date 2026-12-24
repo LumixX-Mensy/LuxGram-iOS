@@ -2441,7 +2441,7 @@ public final class ChatListNode: ListViewImpl {
         
         let chatListFilters: Signal<[ChatListFilter]?, NoError>
         if case .chatList = mode {
-            chatListFilters = combineLatest(queue: .mainQueue(),
+            let luxFilters: Signal<[ChatListFilter]?, NoError> = combineLatest(queue: .mainQueue(),
                 context.engine.peers.updatedChatListFilters(),
                 context.engine.data.subscribe(
                     TelegramEngine.EngineData.Item.ChatList.FiltersDisplayTags()
@@ -2457,6 +2457,11 @@ public final class ChatListNode: ListViewImpl {
                 }
             }
             |> distinctUntilChanged
+            // LuxGram: the rows are made anew when a chat gets a password or loses it.
+            chatListFilters = combineLatest(queue: .mainQueue(), luxFilters, LuxChatLocks.shared.protectedChats)
+            |> map { filters, _ -> [ChatListFilter]? in
+                return filters
+            }
         } else {
             chatListFilters = .single(nil)
         }

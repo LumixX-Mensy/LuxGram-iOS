@@ -414,7 +414,7 @@ final class ProfileHeaderView: UIView {
         switch badge {
         case .none:
             return 0.0
-        case .premium, .verified:
+        case .premium, .lux, .verified:
             return largeBadgeSize
         case .emojiStatus:
             return emojiStatusBadgeSize
@@ -622,6 +622,8 @@ final class ProfileHeaderView: UIView {
             nameAccessibilityLabel += ", \(strings.VoiceOver_Common_Verified)"
         case .premium:
             nameAccessibilityLabel += ", \(strings.Premium_Premium)"
+        case .lux:
+            nameAccessibilityLabel += ", LuxGram"
         case .fake:
             nameAccessibilityLabel += ", \(strings.Message_FakeAccount)"
         case .scam:
@@ -705,6 +707,8 @@ final class ProfileHeaderView: UIView {
             switch badge {
             case .premium:
                 content = .premium(color: colors.premiumBadge)
+            case .lux:
+                content = .image(image: luxBadgeImage, tintColor: nil)
             case .verified:
                 content = .verified(fillColor: theme.list.itemCheckColors.fillColor, foregroundColor: theme.list.itemCheckColors.foregroundColor, sizeType: .large)
             case .fake:

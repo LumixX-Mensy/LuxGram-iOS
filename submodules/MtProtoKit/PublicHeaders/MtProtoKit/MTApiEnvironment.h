@@ -1,5 +1,15 @@
 #import <Foundation/Foundation.h>
 
+/// LuxGram: what its settings change in the connection. Set before the first connection is made.
+@interface LuxNetwork : NSObject
+
+/// The version of the system in the list of sessions, nil for the real one.
+@property (class, atomic, copy) NSString * _Nullable systemVersion;
+/// Finds the address of a proxy. The completion gets nil when the phone has to look itself.
+@property (class, atomic, copy) void (^ _Nullable resolver)(NSString * _Nonnull hostname, void (^ _Nonnull completion)(NSString * _Nullable address));
+
+@end
+
 @interface MTProxySecret : NSObject <NSCoding>
 
 @property (nonatomic, strong, readonly) NSData * _Nonnull secret;

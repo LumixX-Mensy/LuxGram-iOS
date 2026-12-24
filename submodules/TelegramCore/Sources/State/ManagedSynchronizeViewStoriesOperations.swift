@@ -134,7 +134,7 @@ func managedSynchronizeViewStoriesOperations(postbox: Postbox, network: Network,
 
 private func pushStoriesAreSeen(postbox: Postbox, network: Network, stateManager: AccountStateManager, peer: Peer, operation: SynchronizeViewStoriesOperation, once: SyncCoreOutboxAttempt? = nil) -> Signal<Void, NoError> {
     // LuxGram's ghost mode: the author does not see who watched.
-    if LuxSettings.current.ghostFlags(for: peer.id.id._internalGetInt64Value()).hideStories {
+    if LuxSettings.current.hidesStories(of: peer.id) {
         return .complete()
     }
     guard let inputPeer = apiInputPeer(peer) else {

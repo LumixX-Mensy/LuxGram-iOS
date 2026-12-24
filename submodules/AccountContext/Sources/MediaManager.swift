@@ -375,6 +375,10 @@ public protocol ManagedAudioRecorder: AnyObject {
 
     func updateTrimRange(start: Double, end: Double, updatedEnd: Bool, apply: Bool)
 
+    /// Says everything recorded so far with another voice, zero is the user's own one. The value comes when that is
+    /// done: false if this recording has to keep the voice it has.
+    func setVoice(_ voice: Int32) -> Signal<Bool, NoError>
+
     /// Hands `tap` every chunk of samples the recorder keeps (16-bit mono PCM at `sampleRate` Hz) as it is captured,
     /// on the recorder's own queue, until the returned disposable is disposed.
     func addSampleTap(_ tap: @escaping (_ samples: UnsafeBufferPointer<Int16>, _ sampleRate: Double) -> Void) -> Disposable

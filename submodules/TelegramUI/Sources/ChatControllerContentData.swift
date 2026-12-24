@@ -588,7 +588,7 @@ extension ChatControllerImpl {
                             strongSelf.state.chatTitleContent = .custom(title: items, subtitle: nil, isEnabled: false)
                         } else {
                             if let reportReason = configuration.reportReason {
-                                strongSelf.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(1), content: .text(reportReason.title))], subtitle: strings.Conversation_SelectMessages, isEnabled: false)
+                                strongSelf.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(1), content: .text(reportReason.title))], subtitle: reportReason.option == luxExceptionsOption ? luxString(strings, en: "Mark what will not be deleted", ru: "Отметь, что не удалится") : strings.Conversation_SelectMessages, isEnabled: false)
                             } else {
                                 strongSelf.state.chatTitleContent = .custom(title: [ChatTitleContent.TitleTextItem(id: AnyHashable(2), content: .text(strings.Conversation_SelectMessages))], subtitle: nil, isEnabled: false)
                             }

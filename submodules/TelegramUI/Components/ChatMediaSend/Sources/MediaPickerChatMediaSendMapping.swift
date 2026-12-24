@@ -42,7 +42,27 @@ public func mediaPickerChatMediaSendEditedValues(store: ChatMediaEditorItemStore
     guard store.isEdited(uniqueId) else {
         return nil
     }
-    return store.entry(for: uniqueId)?.values
+    let values = store.entry(for: uniqueId)?.values
+    // What was cut or drawn on cannot stay the same file, then it is as good as possible.
+    if let values, let preset = values.qualityPreset, luxVideoPresets.contains(preset), !values.videoIsMuted, store.luxSendsOriginal(uniqueId) {
+        return values.withUpdatedQualityPreset(luxBestVideoPreset(dimensions: values.originalDimensions.cgSize))
+    }
+    return values
+}
+
+private let luxVideoPresets: [MediaQualityPreset] = [.compressedDefault, .compressedVeryLow, .compressedLow, .compressedMedium, .compressedHigh, .compressedVeryHigh]
+
+public func luxBestVideoPreset(dimensions: CGSize) -> MediaQualityPreset {
+    let side = max(dimensions.width, dimensions.height)
+    if side >= 1920.0 {
+        return .compressedVeryHigh
+    } else if side >= 1280.0 {
+        return .compressedHigh
+    } else if side >= 848.0 {
+        return .compressedMedium
+    } else {
+        return .compressedLow
+    }
 }
 
 private func mediaPickerChatMediaSendHasAnimatedEntities(_ values: MediaEditorValues?) -> Bool {

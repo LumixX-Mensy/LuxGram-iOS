@@ -1450,6 +1450,9 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             guard let self else {
                 return
             }
+            if LuxSettings.current.scrollHidesKeyboard {
+                self.view.window?.endEditing(true)
+            }
             self.isDraggingForOverscrollAction = true
             self.overscrollActionDrag = ChatOverscrollActionDrag(
                 expandProgressAtBegin: self.currentOverscrollExpandProgress,
@@ -4441,6 +4444,10 @@ public final class ChatHistoryListNodeImpl: ASDisplayNode, ChatHistoryNode, Chat
             }
         }
         if let maxMessage = chatHistoryMaxVisibleReadIndex(rows: rows, topInset: self.insets.top, lastMessageId: lastMessageId, isThread: self.chatLocation.threadId != nil) {
+            var maxMessage = maxMessage
+            if LuxSettings.current.filtersOn, let historyView = (self.listView.opaqueTransactionState as? ChatHistoryTransactionOpaqueState)?.historyView {
+                maxMessage = LuxFilters.readIndex(maxMessage, messages: historyView.originalView.entries.map { $0.message })
+            }
             self.updateMaxVisibleReadIncomingMessageIndex(maxMessage)
         }
     }

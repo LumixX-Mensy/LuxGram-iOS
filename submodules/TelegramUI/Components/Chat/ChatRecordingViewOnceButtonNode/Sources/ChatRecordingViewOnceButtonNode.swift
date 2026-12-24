@@ -9,6 +9,7 @@ public final class ChatRecordingViewOnceButtonNode: HighlightTrackingButtonNode 
     public enum Icon {
         case viewOnce
         case recordMore
+        case voice
     }
     
     private let icon: Icon
@@ -58,6 +59,16 @@ public final class ChatRecordingViewOnceButtonNode: HighlightTrackingButtonNode 
         }
     }
     
+    private var voiceIconName: String?
+    /// Who speaks in the message, for the button of the voices.
+    public func update(voiceIconName: String) {
+        guard self.voiceIconName != voiceIconName else {
+            return
+        }
+        self.voiceIconName = voiceIconName
+        self.iconView.image = generateTintedImage(image: UIImage(bundleImageName: voiceIconName), color: .white)?.withRenderingMode(.alwaysTemplate)
+    }
+    
     private var innerIsSelected = false
     public func update(isSelected: Bool, animated: Bool = false) {
         guard let theme = self.theme else {
@@ -93,6 +104,8 @@ public final class ChatRecordingViewOnceButtonNode: HighlightTrackingButtonNode 
                 self.iconView.image = generateTintedImage(image: UIImage(bundleImageName: self.innerIsSelected ? "Media Gallery/ViewOnceEnabled" : "Media Gallery/ViewOnce"), color: .white)?.withRenderingMode(.alwaysTemplate)
             case .recordMore:
                 self.iconView.image = generateTintedImage(image: UIImage(bundleImageName: "Chat/Input/Text/IconMicrophone"), color: .white)?.withRenderingMode(.alwaysTemplate)
+            case .voice:
+                break
             }
             
             self.iconView.tintColor = theme.chat.inputPanel.panelControlColor

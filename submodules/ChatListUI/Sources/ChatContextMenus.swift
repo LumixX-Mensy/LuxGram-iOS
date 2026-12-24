@@ -16,6 +16,7 @@ import TelegramPresentationData
 import TelegramStringFormatting
 import ChatTimerScreen
 import NotificationPeerExceptionController
+import PromptUI
 
 public func archiveContextMenuItems(context: AccountContext, group: EngineChatList.Group, chatListController: ChatListMenuHost?) -> Signal<[ContextMenuItem], NoError> {
     let presentationData = context.sharedContext.currentPresentationData.with({ $0 })
@@ -79,6 +80,77 @@ private func chatContextMenuPeerIsMuted(peer: EnginePeer, notificationSettings: 
             return false
         }
     }
+}
+
+/// LuxGram: the ghost mode and the password of one chat.
+private func luxChatMenuItem(context: AccountContext, peerId: EnginePeer.Id, chatListController: ChatListMenuHost?) -> ContextMenuItem {
+    let strings = context.sharedContext.currentPresentationData.with({ $0 }).strings
+    let hasPassword = LuxChatLocks.shared.hasPassword(peerId)
+    return .action(ContextMenuActionItem(text: luxString(strings, en: "Ghost and password", ru: "Призрак и пароль"), icon: { theme in
+        return generateTintedImage(image: UIImage(bundleImageName: hasPassword ? "Chat/Context Menu/Lock" : "Chat/Context Menu/Eye"), color: theme.contextMenu.primaryColor)
+    }, action: { [weak chatListController] c, _ in
+        var items: [ContextMenuItem] = []
+        let ghost = LuxSettings.current.ghost(in: peerId)
+        let choices: [(title: String, value: Int32?)] = [
+            (luxString(strings, en: "Ghost: as in the settings", ru: "Призрак: как в настройках"), nil),
+            (luxString(strings, en: "Always a ghost here", ru: "Всегда призрак здесь"), LuxSettings.chatHidesAll),
+            (luxString(strings, en: "Never a ghost here", ru: "Здесь без призрака"), 0)
+        ]
+        for choice in choices {
+            items.append(.action(ContextMenuActionItem(text: choice.title, icon: { theme in
+                if choice.value == ghost {
+                    return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Check"), color: theme.contextMenu.primaryColor)
+                } else {
+                    return nil
+                }
+            }, action: { _, f in
+                f(.default)
+                LuxSettingsStore.shared.update({ $0.withGhost(choice.value, in: peerId) })
+            })))
+        }
+        items.append(.separator)
+        if hasPassword {
+            items.append(.action(ContextMenuActionItem(text: luxString(strings, en: "Remove the password", ru: "Убрать пароль"), textColor: .destructive, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Lock"), color: theme.contextMenu.destructiveColor)
+            }, action: { _, f in
+                f(.default)
+                chatListController?.present(luxPasswordController(
+                    context: context,
+                    title: luxString(strings, en: "Password of the chat", ru: "Пароль чата"),
+                    text: luxString(strings, en: "Type it to remove it.", ru: "Введи его, чтобы убрать."),
+                    actionTitle: luxString(strings, en: "Remove", ru: "Убрать"),
+                    check: { password, finish in
+                        luxOpenLockedChat(peerId: peerId, password: password, strings: strings, completion: { problem in
+                            if problem == nil {
+                                LuxChatLocks.shared.removePassword(for: peerId)
+                            }
+                            finish(problem)
+                        })
+                    }
+                ), in: .window(.root))
+            })))
+        } else {
+            items.append(.action(ContextMenuActionItem(text: luxString(strings, en: "Set a password", ru: "Поставить пароль"), icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Lock"), color: theme.contextMenu.primaryColor)
+            }, action: { _, f in
+                f(.default)
+                luxPresentNewPassword(
+                    context: context,
+                    title: luxString(strings, en: "Password for this chat", ru: "Пароль на этот чат"),
+                    text: luxString(strings, en: "The chat will open in this LuxGram only with it. Don't forget it: it can't be restored, only LuxGram installed anew opens the chat without it.", ru: "В этом LuxGram чат будет открываться только с ним. Не забудь его: восстановить нельзя, без него чат откроется, только если удалить LuxGram и поставить заново."),
+                    present: { controller in
+                        chatListController?.present(controller, in: .window(.root))
+                    },
+                    completion: { password in
+                        DispatchQueue.global(qos: .userInitiated).async {
+                            let _ = LuxChatLocks.shared.setPassword(password, for: peerId)
+                        }
+                    }
+                )
+            })))
+        }
+        c?.setItems(.single(ContextController.Items(content: .list(items), context: context)), minHeight: nil, animated: true)
+    }))
 }
 
 public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id, promoInfo: ChatListNodeEntryPromoInfo?, source: ChatContextMenuSource, chatListController: ChatListMenuHost?, joined: Bool) -> Signal<[ContextMenuItem], NoError> {
@@ -543,6 +615,13 @@ public func chatContextMenuItems(context: AccountContext, peerId: EnginePeer.Id,
                                         f(.default)
                                     })))
                                 }
+                            }
+                        }
+                        
+                        if case .chatList = source, peerGroup != nil, peerId != context.account.peerId {
+                            if case .community = peer {
+                            } else {
+                                items.append(luxChatMenuItem(context: context, peerId: peerId, chatListController: chatListController))
                             }
                         }
                         

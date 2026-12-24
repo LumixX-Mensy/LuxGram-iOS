@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="1024px" height="1024px" viewBox="0 0 1024 1024" version="1.1" xmlns="http://www.w3.org/2000/svg">
-    <ellipse fill="#2B0B6B" cx="434" cy="474" rx="36" ry="50"/>
-    <ellipse fill="#2B0B6B" cx="590" cy="474" rx="36" ry="50"/>
-    <circle fill="#FFFFFF" cx="446" cy="456" r="12"/>
-    <circle fill="#FFFFFF" cx="602" cy="456" r="12"/>
-    <path fill="none" stroke="#2B0B6B" stroke-width="22" stroke-linecap="round" d="M462,580 Q512,628 562,580"/>
+    <ellipse fill="#2B0B6B" cx="407.48" cy="445" rx="48.24" ry="67"/>
+    <ellipse fill="#2B0B6B" cx="616.52" cy="445" rx="48.24" ry="67"/>
+    <circle fill="#FFFFFF" cx="423.56" cy="420.88" r="16.08"/>
+    <circle fill="#FFFFFF" cx="632.6" cy="420.88" r="16.08"/>
+    <path fill="none" stroke="#2B0B6B" stroke-width="29.48" stroke-linecap="round" d="M445,587.04 Q512,651.36 579,587.04"/>
 </svg>

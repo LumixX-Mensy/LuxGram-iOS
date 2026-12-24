@@ -27,6 +27,25 @@ public enum SendMessageActionSheetControllerParams {
             }
         }
 
+        /// LuxGram: what is hidden in the messages that wait to be forwarded. The menu stays open when it is changed.
+        public final class LuxForward {
+            public let canHideNames: Bool
+            public let hasCaptions: Bool
+            public let severalSenders: Bool
+            public let hideNames: Bool
+            public let hideCaptions: Bool
+            public let update: (Bool, Bool) -> Void
+
+            public init(canHideNames: Bool, hasCaptions: Bool, severalSenders: Bool, hideNames: Bool, hideCaptions: Bool, update: @escaping (Bool, Bool) -> Void) {
+                self.canHideNames = canHideNames
+                self.hasCaptions = hasCaptions
+                self.severalSenders = severalSenders
+                self.hideNames = hideNames
+                self.hideCaptions = hideCaptions
+                self.update = update
+            }
+        }
+
         public let isScheduledMessages: Bool
         public let mediaPreview: ChatSendMessageContextScreenMediaPreview?
         public let mediaCaptionIsAbove: (Bool, (Bool) -> Void)?
@@ -40,6 +59,7 @@ public enum SendMessageActionSheetControllerParams {
         public let sendPaidMessageStars: StarsAmount?
         public let isMonoforum: Bool
         public let aiRewrite: AIRewrite?
+        public let luxForward: LuxForward?
         
         public init(
             isScheduledMessages: Bool,
@@ -54,7 +74,8 @@ public enum SendMessageActionSheetControllerParams {
             hasTimers: Bool,
             sendPaidMessageStars: StarsAmount?,
             isMonoforum: Bool,
-            aiRewrite: AIRewrite? = nil
+            aiRewrite: AIRewrite? = nil,
+            luxForward: LuxForward? = nil
         ) {
             self.isScheduledMessages = isScheduledMessages
             self.mediaPreview = mediaPreview
@@ -69,6 +90,7 @@ public enum SendMessageActionSheetControllerParams {
             self.sendPaidMessageStars = sendPaidMessageStars
             self.isMonoforum = isMonoforum
             self.aiRewrite = aiRewrite
+            self.luxForward = luxForward
         }
     }
     

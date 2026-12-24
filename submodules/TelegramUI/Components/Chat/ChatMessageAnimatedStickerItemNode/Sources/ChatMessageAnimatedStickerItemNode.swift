@@ -372,7 +372,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
         }
         replyRecognizer.shouldBegin = { [weak self] in
             if let strongSelf = self, let item = strongSelf.item {
-                if strongSelf.selectionNode != nil {
+                if strongSelf.selectionNode != nil || LuxSettings.current.noSwipeReply {
                     return false
                 }
                 
@@ -1057,7 +1057,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
             }
             
             // Without bubbles there is no share button beside an incoming sticker: sharing stays in the menu.
-            if isBubbleless {
+            if isBubbleless || (LuxSettings.current.noShare && !hasCommentButton(item: item)) {
                 needsShareButton = false
             }
             if let subject = item.associatedData.subject, case .messageOptions = subject {
@@ -1071,6 +1071,8 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
             if let _ = telegramDice {
                 imageSize = displaySize
             } else if let telegramFile = telegramFile {
+                let stickerScale = CGFloat(LuxSettings.current.stickerScale)
+                let displaySize = CGSize(width: floor(displaySize.width * stickerScale), height: floor(displaySize.height * stickerScale))
                 if let dimensions = telegramFile.dimensions {
                     imageSize = dimensions.cgSize.aspectFitted(displaySize)
                 } else if let thumbnailSize = telegramFile.previewRepresentations.first?.dimensions {
@@ -1628,6 +1630,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                     
                     strongSelf.messageAccessibilityArea.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     strongSelf.containerNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
+                    strongSelf.containerNode.alpha = CGFloat(item.message.luxAlpha)
                     strongSelf.contextSourceNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     strongSelf.contextSourceNode.contentNode.frame = CGRect(origin: CGPoint(), size: layoutSize)
                     
@@ -1861,7 +1864,7 @@ public class ChatMessageAnimatedStickerItemNode: ChatMessageItemView {
                     dateAndStatusApply(animation)
                     if case .customChatContents = item.associatedData.subject {
                         strongSelf.dateAndStatusNode.isHidden = true
-                    } else if hidesStatusForBubbleless {
+                    } else if hidesStatusForBubbleless || (LuxSettings.current.noStickerTime && !isEmoji) {
                         strongSelf.hidesStatusWithoutBubbles = true
                         strongSelf.dateAndStatusNode.isHidden = true
                     } else if strongSelf.hidesStatusWithoutBubbles {

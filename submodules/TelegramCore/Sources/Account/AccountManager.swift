@@ -141,6 +141,7 @@ private var declaredEncodables: Void = {
     declareEncodable(SourceAuthorInfoMessageAttribute.self, f: { SourceAuthorInfoMessageAttribute(decoder: $0) })
     declareEncodable(EditedMessageAttribute.self, f: { EditedMessageAttribute(decoder: $0) })
     declareEncodable(LuxDeletedMessageAttribute.self, f: { LuxDeletedMessageAttribute(decoder: $0) })
+    declareEncodable(LuxBurntMessageAttribute.self, f: { LuxBurntMessageAttribute(decoder: $0) })
     declareEncodable(LuxEditHistoryMessageAttribute.self, f: { LuxEditHistoryMessageAttribute(decoder: $0) })
     declareEncodable(ReplyMarkupMessageAttribute.self, f: { ReplyMarkupMessageAttribute(decoder: $0) })
     declareEncodable(OutgoingChatContextResultMessageAttribute.self, f: { OutgoingChatContextResultMessageAttribute(decoder: $0) })

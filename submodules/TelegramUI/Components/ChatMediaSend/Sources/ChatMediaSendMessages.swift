@@ -8,6 +8,7 @@ import TextFormat
 import ImageCompression
 import LocalMediaResources
 import MediaEditor
+import Photos
 
 struct ChatMediaSendCaption {
     let text: String
@@ -42,7 +43,7 @@ func chatMediaSendCaption(_ caption: NSAttributedString?) -> ChatMediaSendCaptio
     return ChatMediaSendCaption(text: text.string, entities: entities, bubbleUpEmojiOrStickersets: bubbleUpEmojiOrStickersets)
 }
 
-func chatMediaSendMessage(media: EngineRawMedia, mediaReference: AnyMediaReference? = nil, caption: ChatMediaSendCaption, stickerFiles: [TelegramMediaFile], timer: Int32?, spoiler: Bool, groupingKey: Int64?, uniqueId: String?) -> LegacyAssetPickerEnqueueMessage {
+func chatMediaSendMessage(media: EngineRawMedia, mediaReference: AnyMediaReference? = nil, caption: ChatMediaSendCaption, stickerFiles: [TelegramMediaFile], timer: Int32?, spoiler: Bool, groupingKey: Int64?, uniqueId: String?, isFile: Bool = false) -> LegacyAssetPickerEnqueueMessage {
     var attributes: [EngineMessage.Attribute] = []
     if !stickerFiles.isEmpty {
         attributes.append(EmbeddedMediaStickersMessageAttribute(files: stickerFiles))
@@ -56,11 +57,10 @@ func chatMediaSendMessage(media: EngineRawMedia, mediaReference: AnyMediaReferen
     if !caption.entities.isEmpty {
         attributes.append(TextEntitiesMessageAttribute(entities: caption.entities))
     }
-    let isLossless = LuxSettings.current.sendPhotosLossless && media is TelegramMediaImage
     return LegacyAssetPickerEnqueueMessage(
         message: .message(text: caption.text, attributes: attributes, inlineStickers: [:], mediaReference: mediaReference ?? .standalone(media: media), threadId: nil, replyToMessageId: nil, replyToStoryId: nil, localGroupingKey: groupingKey, correlationId: nil, bubbleUpEmojiOrStickersets: caption.bubbleUpEmojiOrStickersets),
         uniqueId: uniqueId,
-        isFile: isLossless
+        isFile: isFile
     )
 }
 
@@ -168,7 +168,7 @@ func chatMediaSendLegacyConversionPreset(_ preset: MediaQualityPreset?) -> TGMed
     }
 }
 
-private func chatMediaSendVideoFile(resource: TelegramMediaResource, dimensions: PixelDimensions, duration: Double, estimatedSize: UInt, fileName: String, previewRepresentations: [TelegramMediaImageRepresentation], videoCover: TelegramMediaImage?, stickerFiles: [TelegramMediaFile], isAnimated: Bool = false) -> TelegramMediaFile {
+private func chatMediaSendVideoFile(resource: TelegramMediaResource, dimensions: PixelDimensions, duration: Double, estimatedSize: UInt, fileName: String, previewRepresentations: [TelegramMediaImageRepresentation], videoCover: TelegramMediaImage?, stickerFiles: [TelegramMediaFile], isAnimated: Bool = false, mimeType: String = "video/mp4") -> TelegramMediaFile {
     var fileAttributes: [TelegramMediaFileAttribute] = []
     fileAttributes.append(.FileName(fileName: fileName))
     fileAttributes.append(.Video(duration: duration, size: dimensions, flags: [.supportsStreaming], preloadSize: nil, coverTime: nil, videoCodec: nil))
@@ -181,7 +181,7 @@ private func chatMediaSendVideoFile(resource: TelegramMediaResource, dimensions:
     if !stickerFiles.isEmpty {
         fileAttributes.append(.HasLinkedStickers)
     }
-    return TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], videoCover: videoCover, immediateThumbnailData: nil, mimeType: "video/mp4", size: nil, attributes: fileAttributes, alternativeRepresentations: [])
+    return TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], videoCover: videoCover, immediateThumbnailData: nil, mimeType: mimeType, size: nil, attributes: fileAttributes, alternativeRepresentations: [])
 }
 
 func chatMediaSendEditedVideoFile(resource: TelegramMediaResource, values: MediaEditorValues, duration: Double, fileName: String, thumbnail: UIImage?, cover: UIImage?, stickerFiles: [TelegramMediaFile], storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> TelegramMediaFile {
@@ -262,6 +262,146 @@ func chatMediaSendLibraryFileName(_ fileName: String?) -> String {
         return "video.mp4"
     }
     return stem + ".mp4"
+}
+
+/// Name, kind and size of the file a photo or a video of the library is kept in.
+private struct LuxOriginalFile {
+    /// Telegram takes no more in one piece, a longer video is compressed.
+    static let maxSize: Int64 = 2_000_000_000
+
+    let name: String
+    let mimeType: String
+    let size: Int64
+
+    init?(identifier: String, isVideo: Bool) {
+        guard let asset = PHAsset.fetchAssets(withLocalIdentifiers: [identifier], options: nil).firstObject else {
+            return nil
+        }
+        let resources = PHAssetResource.assetResources(for: asset)
+        let shot = resources.first(where: { $0.type == (isVideo ? .video : .photo) })
+        // What was changed in Photos is in a file of its own.
+        guard let current = resources.first(where: { $0.type == (isVideo ? .fullSizeVideo : .fullSizePhoto) }) ?? shot else {
+            return nil
+        }
+        let ending = (current.originalFilename as NSString).pathExtension
+        let types: [String: String]
+        if isVideo {
+            types = ["mov": "video/quicktime", "mp4": "video/mp4", "m4v": "video/mp4"]
+        } else {
+            types = ["jpg": "image/jpeg", "jpeg": "image/jpeg", "heic": "image/heic", "heif": "image/heif", "png": "image/png", "webp": "image/webp", "tif": "image/tiff", "tiff": "image/tiff", "dng": "image/x-adobe-dng"]
+        }
+        guard let mimeType = types[ending.lowercased()] else {
+            return nil
+        }
+        let size = (current.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0
+        guard size <= LuxOriginalFile.maxSize else {
+            return nil
+        }
+        let stem = ((((shot ?? current).originalFilename as NSString).lastPathComponent) as NSString).deletingPathExtension
+        self.name = (stem.isEmpty ? (isVideo ? "video" : "photo") : stem) + "." + ending
+        self.mimeType = mimeType
+        self.size = size
+    }
+}
+
+/// How much the file in the library weighs, zero when it is not known.
+public func luxOriginalFileSize(_ asset: PHAsset) -> Int64 {
+    let isVideo = asset.mediaType == .video
+    let resources = PHAssetResource.assetResources(for: asset)
+    let current = resources.first(where: { $0.type == (isVideo ? .fullSizeVideo : .fullSizePhoto) }) ?? resources.first(where: { $0.type == (isVideo ? .video : .photo) })
+    return (current?.value(forKey: "fileSize") as? NSNumber)?.int64Value ?? 0
+}
+
+/// Whether a photo goes as a file: only a file is not compressed again by the server. What such a file cannot be,
+/// hidden, disappearing or paid, goes as usual.
+private func luxPhotoGoesAsFile(_ item: ChatMediaSendItem, planned: ChatMediaSendPlannedItem) -> Bool {
+    guard item.sendsOriginal, item.values == nil, item.renderedImage == nil, item.preparedImage == nil, planned.timer == nil, !planned.spoiler, planned.price == nil else {
+        return false
+    }
+    if case .libraryAsset(_, _, false, _) = item.source {
+        return true
+    } else {
+        return false
+    }
+}
+
+private func luxOriginalMedia(item: ChatMediaSendItem, planned: ChatMediaSendPlannedItem, storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> TelegramMediaFile? {
+    guard item.sendsOriginal, item.values == nil, planned.timer == nil, case let .libraryAsset(identifier, pixelSize, isVideo, duration) = item.source else {
+        return nil
+    }
+    if !isVideo && !luxPhotoGoesAsFile(item, planned: planned) {
+        return nil
+    }
+    guard let original = LuxOriginalFile(identifier: identifier, isVideo: isVideo) else {
+        return nil
+    }
+    var previewRepresentations: [TelegramMediaImageRepresentation] = []
+    if let thumbnail = item.thumbnail, let representation = chatMediaSendThumbnailRepresentation(thumbnail: thumbnail, fittedTo: isVideo ? pixelSize : thumbnail.size, storeResourceData: storeResourceData) {
+        previewRepresentations.append(representation)
+    }
+    if isVideo {
+        return chatMediaSendVideoFile(
+            resource: VideoLibraryMediaResource(localIdentifier: identifier, conversion: .passthrough),
+            dimensions: PixelDimensions(pixelSize),
+            duration: duration,
+            estimatedSize: UInt(max(0, original.size)),
+            fileName: original.name,
+            previewRepresentations: previewRepresentations,
+            videoCover: item.coverImage.flatMap { chatMediaSendVideoCover($0, storeResourceData: storeResourceData) },
+            stickerFiles: item.stickers,
+            mimeType: original.mimeType
+        )
+    }
+    var attributes: [TelegramMediaFileAttribute] = [.FileName(fileName: original.name)]
+    if original.size > 10 * 1024 * 1024 {
+        attributes.append(.hintFileIsLarge)
+    }
+    let resource = PhotoLibraryMediaResource(localIdentifier: identifier, uniqueId: Int64.random(in: Int64.min ... Int64.max), original: true)
+    return TelegramMediaFile(fileId: EngineMedia.Id(namespace: Namespaces.Media.LocalFile, id: Int64.random(in: Int64.min ... Int64.max)), partialReference: nil, resource: resource, previewRepresentations: previewRepresentations, videoThumbnails: [], immediateThumbnailData: nil, mimeType: original.mimeType, size: nil, attributes: attributes, alternativeRepresentations: [])
+}
+
+/// Telegram keeps files and pictures in different albums, so an album that has both is divided, the files first.
+private func luxDividedAlbums(items: [ChatMediaSendItem], plan: [ChatMediaSendPlannedItem]) -> [ChatMediaSendPlannedItem] {
+    guard items.contains(where: { $0.sendsOriginal }) else {
+        return plan
+    }
+    var result: [ChatMediaSendPlannedItem] = []
+    var position = 0
+    while position < plan.count {
+        guard let key = plan[position].groupingKey else {
+            result.append(plan[position])
+            position += 1
+            continue
+        }
+        var album: [ChatMediaSendPlannedItem] = []
+        while position < plan.count, plan[position].groupingKey == key {
+            album.append(plan[position])
+            position += 1
+        }
+        let isFile: (ChatMediaSendPlannedItem) -> Bool = { planned in
+            return items.indices.contains(planned.index) && luxPhotoGoesAsFile(items[planned.index], planned: planned)
+        }
+        var files = album.filter(isFile)
+        var others = album.filter { !isFile($0) }
+        guard !files.isEmpty && !others.isEmpty else {
+            result.append(contentsOf: album)
+            continue
+        }
+        for index in files.indices {
+            files[index].groupingKey = files.count > 1 ? key &+ 1 : nil
+        }
+        if others.count == 1 {
+            others[0].groupingKey = nil
+        }
+        // The text of the album stays with its first message.
+        if files[0].caption == nil, let captionIndex = others.firstIndex(where: { $0.caption != nil }), album.first?.index == others[captionIndex].index {
+            files[0].caption = others[captionIndex].caption
+            others[captionIndex].caption = nil
+        }
+        result.append(contentsOf: files)
+        result.append(contentsOf: others)
+    }
+    return result
 }
 
 private func chatMediaSendItemMedia(item: ChatMediaSendItem, forceHd: Bool, storeResourceData: (EngineMediaResource.Id, Data) -> Void) -> (media: EngineRawMedia, stickerFiles: [TelegramMediaFile])? {
@@ -370,12 +510,19 @@ func chatMediaSendBuildMessagesReportingSkipped(items: [ChatMediaSendItem], plan
     var paidMessage: PaidMessage?
     var skippedIndices: [Int] = []
 
-    for planned in plan {
+    for planned in luxDividedAlbums(items: items, plan: plan) {
         guard planned.index >= 0 && planned.index < items.count else {
             continue
         }
         let item = items[planned.index]
-        guard let (media, stickerFiles) = chatMediaSendItemMedia(item: item, forceHd: forceHd && item.options.allowsHd, storeResourceData: storeResourceData) else {
+        let original = luxOriginalMedia(item: item, planned: planned, storeResourceData: storeResourceData)
+        let content: (media: EngineRawMedia, stickerFiles: [TelegramMediaFile])?
+        if let original {
+            content = (original, item.stickers)
+        } else {
+            content = chatMediaSendItemMedia(item: item, forceHd: forceHd && item.options.allowsHd, storeResourceData: storeResourceData)
+        }
+        guard let (media, stickerFiles) = content else {
             skippedIndices.append(planned.index)
             continue
         }
@@ -393,7 +540,7 @@ func chatMediaSendBuildMessagesReportingSkipped(items: [ChatMediaSendItem], plan
                 paidMessage = PaidMessage(price: price, text: caption.text, entities: caption.entities, media: [media])
             }
         } else {
-            messages.append(chatMediaSendMessage(media: media, caption: caption, stickerFiles: stickerFiles, timer: planned.timer, spoiler: planned.spoiler, groupingKey: planned.groupingKey, uniqueId: item.uniqueId))
+            messages.append(chatMediaSendMessage(media: media, caption: caption, stickerFiles: stickerFiles, timer: planned.timer, spoiler: planned.spoiler, groupingKey: planned.groupingKey, uniqueId: item.uniqueId, isFile: original != nil && luxPhotoGoesAsFile(item, planned: planned)))
         }
     }
 

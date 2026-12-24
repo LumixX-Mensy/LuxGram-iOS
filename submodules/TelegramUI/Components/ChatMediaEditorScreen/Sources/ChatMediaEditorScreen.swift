@@ -218,7 +218,7 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
         var lastHighlightedToolsTabs: Set<ChatMediaEditorToolsTab> = []
         private var lastBottomControlsSideItems: (ChatMediaEditorBottomControlsLeftItem, ChatMediaEditorBottomControlsRightItem)?
         private var lastBottomControlsSideItemsChange: Double?
-        var qualityPanelView: ChatMediaEditorQualityPanelView?
+        var qualityPanelView: LuxQualityPanelView?
         var qualitySelection: MediaQualityPreset?
         var previousDrawingData: Data?
         var previousDrawingEntities: [DrawingEntity]?
@@ -688,7 +688,9 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
                 highlightedTabs: self.highlightedToolbarTabs,
                 disabledTabs: chatMediaEditorDisabledToolbarTabs(isVideo: self.subject.isVideo, values: self.mediaEditor.values),
                 qualityHighQuality: self.captionModel?.isHighQualityPhoto ?? false,
-                qualityPreset: self.toolbarVideoQualityPreset
+                qualityPreset: self.toolbarVideoQualityPreset,
+                luxQualityKinds: self.luxQualityKinds,
+                luxSelectedQualityKind: self.qualitySelection.flatMap(LuxQualityKind.init(preset:))
             )
             if let lastSideItems = self.lastBottomControlsSideItems, lastSideItems.0 != items.left || lastSideItems.1 != items.right {
                 self.lastBottomControlsSideItemsChange = CFAbsoluteTimeGetCurrent()
@@ -705,7 +707,7 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
                         isMiddleEnabled: !self.isAwaitingGifConversion,
                         areSideButtonsEnabled: !isBusy,
                         isRightEnabled: !isBusy,
-                        infoString: self.qualityInfoString ?? self.filePreviewInfoString,
+                        infoString: isEditingQuality ? nil : self.filePreviewInfoString,
                         paintModeTitle: { tab in
                             switch tab {
                             case .draw:
@@ -771,6 +773,8 @@ public final class ChatMediaEditorScreen: ViewController, ChatMediaGalleryContro
                                 self.selectToolsSection(tab)
                             case let .paint(tab):
                                 self.selectPaintMode(tab)
+                            case let .luxQuality(kind):
+                                self.luxQualityKindPressed(kind)
                             }
                         },
                         accessibilityStrings: strings,

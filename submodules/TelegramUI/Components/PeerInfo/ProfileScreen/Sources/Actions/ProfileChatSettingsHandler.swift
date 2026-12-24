@@ -35,7 +35,11 @@ final class ProfileChatSettingsHandler: ProfileActionHandler {
                 self.enableSharing()
             }
         case let .clearHistory(forEveryone):
-            self.openChatWithClearedHistory(type: forEveryone ? .forEveryone : .forLocalPeer)
+            if forEveryone, let chatPeer = self.environment.data?.chatPeer, chatPeer.luxCanClearForEveryone {
+                self.confirmClearingForEveryone()
+            } else {
+                self.openChatWithClearedHistory(type: forEveryone ? .forEveryone : .forLocalPeer)
+            }
         default:
             return false
         }
@@ -163,6 +167,38 @@ final class ProfileChatSettingsHandler: ProfileActionHandler {
     }
 
     // MARK: - Clearing
+
+    /// LuxGram: a whole group or channel is not emptied with a single tap.
+    private func confirmClearingForEveryone() {
+        let environment = self.environment
+        let strings = environment.presentationData.strings
+        let text = strings.ChatList_DeleteForAllMembersConfirmationText.replacingOccurrences(of: "**", with: "")
+        var actions: [AlertScreen.Action] = [
+            .init(title: strings.ChatList_DeleteForEveryoneConfirmationAction, type: .destructive, action: { [weak self] in
+                self?.openChatWithClearedHistory(type: .forEveryone)
+            })
+        ]
+        if case let .channel(channel) = environment.data?.chatPeer, channel.isForumOrMonoForum {
+            // Its chat is a list of topics, there is nothing to mark in it.
+        } else {
+            actions.append(.init(title: luxString(strings, en: "Clear, Except…", ru: "Очистить, кроме…"), action: { [weak self] in
+                self?.luxChooseExceptions()
+            }))
+        }
+        actions.append(.init(title: strings.Common_Cancel))
+        let alertController = AlertScreen(context: environment.context, configuration: .init(actionAlignment: .vertical), title: strings.ChatList_DeleteForEveryoneConfirmationTitle, text: text, actions: actions)
+        environment.present(alertController, in: .window(.root))
+    }
+
+    /// The chat opens so that the messages which stay can be marked in it.
+    private func luxChooseExceptions() {
+        let environment = self.environment
+        guard let peer = environment.data?.chatPeer, let navigationController = environment.navigationController else {
+            return
+        }
+        let title = luxString(environment.presentationData.strings, en: "Exceptions", ru: "Исключения")
+        environment.context.sharedContext.navigateToChatController(NavigateToChatControllerParams(navigationController: navigationController, context: environment.context, chatLocation: .peer(peer), keepStack: .default, reportReason: NavigateToChatControllerParams.ReportReason(title: title, option: luxExceptionsOption, message: nil)))
+    }
 
     /// Today's `openChatWithClearedHistory`: the screen's chat (a secret chat's own), which starts clearing as it opens.
     private func openChatWithClearedHistory(type: InteractiveHistoryClearingType) {

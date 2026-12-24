@@ -224,9 +224,9 @@ final class ChatMediaEditorVideoQualityTests: XCTestCase {
         let size = CGSize(width: 402.0, height: 874.0)
         let insets = UIEdgeInsets(top: 62.0, left: 0.0, bottom: 34.0, right: 0.0)
         let toolbarMinY = chatMediaEditorBottomPanelFrame(size: size, safeInsets: insets, toolbarHeight: 49.0).minY
-        let expected = CGRect(x: 0.0, y: toolbarMinY - 75.0 + 7.0, width: size.width, height: 68.0)
+        let expected = CGRect(x: 0.0, y: toolbarMinY - 150.0 + 7.0, width: size.width, height: 143.0)
         XCTAssertEqual(chatMediaEditorQualityPanelFrame(size: size, safeInsets: insets, toolbarSide: nil), expected)
-        XCTAssertEqual(expected, CGRect(x: 0.0, y: 723.0, width: 402.0, height: 68.0))
+        XCTAssertEqual(expected, CGRect(x: 0.0, y: 648.0, width: 402.0, height: 143.0))
     }
 
     func testQualityPanelFrameLandscapeLeft() {

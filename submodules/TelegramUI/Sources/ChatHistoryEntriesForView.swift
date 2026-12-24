@@ -61,6 +61,14 @@ func isUndisplayedForumTopicRoot(_ message: Message, location: ChatLocation, add
     return false
 }
 
+/// The reactions under a message. The tags of Saved Messages are reactions too, they stay.
+private func luxIsReactions(_ attribute: MessageAttribute) -> Bool {
+    if let attribute = attribute as? ReactionsMessageAttribute {
+        return !attribute.isTags
+    }
+    return attribute is PendingStarsReactionsMessageAttribute
+}
+
 func chatHistoryEntriesForView(
     currentState: ChatHistoryEntriesForViewState,
     context: AccountContext,
@@ -168,9 +176,18 @@ func chatHistoryEntriesForView(
         }
     }
     
+    let luxHidden = LuxFilters.hidden(view.entries.map { $0.message })
+    let luxHidesReactions = LuxSettings.current.noReactions
+    
     var count = 0
     loop: for entry in view.entries {
+        if !luxHidden.isEmpty && luxHidden.contains(entry.message.id) {
+            continue loop
+        }
         var message = entry.message.withAppliedEphemeralReplacementMessage()
+        if luxHidesReactions && message.attributes.contains(where: luxIsReactions) {
+            message = message.withUpdatedAttributes(message.attributes.filter { !luxIsReactions($0) })
+        }
         var isRead = entry.isRead
         
         var pinToTop = false

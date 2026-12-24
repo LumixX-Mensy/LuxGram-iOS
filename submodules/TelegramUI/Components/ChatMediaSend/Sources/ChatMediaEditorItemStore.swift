@@ -1,5 +1,6 @@
 import Foundation
 import UIKit
+import TelegramCore
 import MediaEditor
 
 public func chatMediaEditorValuesHaveVisualEdits(_ values: MediaEditorValues) -> Bool {
@@ -56,8 +57,21 @@ public final class ChatMediaEditorItemStore {
 
     private var entries: [String: Entry] = [:]
     private var qualityPresetBaselines: [String: MediaQualityPreset] = [:]
+    private var luxChoices: [String: Bool] = [:]
+
+    /// Whether what is chosen here may go as the file of the library at all.
+    public var luxAllowsOriginal = false
 
     public init() {
+    }
+
+    public func luxNoteOriginal(_ value: Bool, for uniqueId: String) {
+        self.luxChoices[uniqueId] = value
+    }
+
+    /// What was chosen for this one, or the setting while nothing was, see `LuxSettings.sendOriginal`.
+    public func luxSendsOriginal(_ uniqueId: String) -> Bool {
+        return self.luxAllowsOriginal && (self.luxChoices[uniqueId] ?? LuxSettings.current.sendOriginal)
     }
 
     public func entry(for uniqueId: String) -> Entry? {

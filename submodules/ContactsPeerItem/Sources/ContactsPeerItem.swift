@@ -969,6 +969,9 @@ public class ContactsPeerItemNode: ItemListRevealOptionsItemNode {
                     } else if peer.isPremium && !premiumConfiguration.isPremiumDisabled {
                         credibilityStatusIcon = .premium(color: item.presentationData.theme.list.itemAccentColor)
                     }
+                    if !peer.isScam && !peer.isFake && !item.isAd && LuxBadge.isShown(peer) {
+                        credibilityStatusIcon = .image(image: luxBadgeImage, tintColor: nil)
+                    }
                     
                     if peer.isVerified {
                         credibilityStatusIcon = .verified(fillColor: item.presentationData.theme.list.itemCheckColors.fillColor, foregroundColor: item.presentationData.theme.list.itemCheckColors.foregroundColor, sizeType: .compact)

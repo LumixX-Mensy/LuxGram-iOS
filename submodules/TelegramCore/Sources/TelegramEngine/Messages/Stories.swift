@@ -2123,10 +2123,10 @@ func _internal_markStoryAsSeen(account: Account, peerId: PeerId, id: Int32, asPi
             }
             #endif
             
-            if LuxSettings.current.ghostFlags(for: peerId.id._internalGetInt64Value()).hideStories {
+            if LuxSettings.current.hidesStories(of: peerId) {
                 return .complete()
             }
-
+            
             return account.network.request(Api.functions.stories.incrementStoryViews(peer: inputPeer, id: [id]))
             |> `catch` { _ -> Signal<Api.Bool, NoError> in
                 return .single(.boolFalse)

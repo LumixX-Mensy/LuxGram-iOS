@@ -11,12 +11,25 @@ func localIdForResource(_ resource: MediaResource) -> Int64? {
     return nil
 }
 
+private enum LuxPreuploadEvent {
+    case next(MultipartUploadResult)
+    case failed
+}
+
+/// A message that waits for a file which goes out while it is still recorded.
+private final class LuxPreuploadWaiter {
+    var index: Int?
+    var lastEvent = CFAbsoluteTimeGetCurrent()
+    var timer: SwiftSignalKit.Timer?
+    let direct = MetaDisposable()
+}
+
 private final class MessageMediaPreuploadManagerUploadContext {
     let disposable = MetaDisposable()
     let graceTimer = MetaDisposable()
     var progress: Float?
     var result: MultipartUploadResult?
-    let subscribers = Bag<(MultipartUploadResult) -> Void>()
+    let subscribers = Bag<(LuxPreuploadEvent) -> Void>()
 
     deinit {
         self.disposable.dispose()
@@ -72,6 +85,19 @@ private final class MessageMediaPreuploadManagerContext {
         } else {
             context = MessageMediaPreuploadManagerUploadContext()
             self.uploadContexts[id] = context
+            // Who waits for it would wait forever: the message then sends the file by itself.
+            let failed: () -> Void = { [weak self, weak context] in
+                queue.async {
+                    guard let self, let context, self.uploadContexts[id] === context else {
+                        return
+                    }
+                    Logger.shared.log("MessageMediaPreuploadManager", "the early upload failed, \(context.subscribers.copyItems().count) subscribers")
+                    self.uploadContexts.removeValue(forKey: id)
+                    for subscriber in context.subscribers.copyItems() {
+                        subscriber(.failed)
+                    }
+                }
+            }
             context.disposable.set(multipartUpload(network: network, postbox: postbox, source: .custom(source |> map { data in
                 return data.mediaResourceData
             }), encrypt: encrypt, tag: tag, hintFileSize: nil, hintFileIsLarge: false, forceNoBigParts: false).start(next: { [weak self] next in
@@ -85,10 +111,12 @@ private final class MessageMediaPreuploadManagerContext {
                                 onComplete?()
                         }
                         for subscriber in context.subscribers.copyItems() {
-                            subscriber(next)
+                            subscriber(.next(next))
                         }
                     }
                 }
+            }, error: { _ in
+                failed()
             }))
         }
         // The "need" holder occupies a Bag slot (the refcount) but ignores results.
@@ -108,6 +136,15 @@ private final class MessageMediaPreuploadManagerContext {
         let queue = self.queue
         return Signal { [weak self] subscriber in
             if let strongSelf = self {
+                let uploadDirectly: () -> Disposable = {
+                    return multipartUpload(network: network, postbox: postbox, source: source, encrypt: encrypt, tag: tag, hintFileSize: hintFileSize, hintFileIsLarge: hintFileIsLarge, forceNoBigParts: forceNoBigParts).start(next: { next in
+                        subscriber.putNext(next)
+                    }, error: { error in
+                        subscriber.putError(error)
+                    }, completed: {
+                        subscriber.putCompletion()
+                    })
+                }
                 if case let .resource(resource) = source, let id = localIdForResource(resource.resource), let context = strongSelf.uploadContexts[id] {
                     strongSelf.cancelGrace(context)
                     if let result = context.result {
@@ -120,31 +157,55 @@ private final class MessageMediaPreuploadManagerContext {
                     } else if let progress = context.progress {
                         subscriber.putNext(.progress(progress))
                     }
-                    let index = context.subscribers.add({ next in
-                        subscriber.putNext(next)
-                        switch next {
-                            case .inputFile, .inputSecretFile:
-                                subscriber.putCompletion()
-                            case .progress:
-                                break
+                    let waiter = LuxPreuploadWaiter()
+                    let leave: () -> Void = { [weak self, weak context] in
+                        waiter.timer?.invalidate()
+                        waiter.timer = nil
+                        guard let index = waiter.index else {
+                            return
                         }
-                    })
-                    return ActionDisposable {
-                        queue.async {
-                            if let strongSelf = self, let context = strongSelf.uploadContexts[id] {
-                                context.subscribers.remove(index)
-                                strongSelf.scheduleGraceIfEmpty(id: id)
+                        waiter.index = nil
+                        if let context {
+                            context.subscribers.remove(index)
+                            if let self, self.uploadContexts[id] === context {
+                                self.scheduleGraceIfEmpty(id: id)
                             }
                         }
                     }
-                } else {
-                    return multipartUpload(network: network, postbox: postbox, source: source, encrypt: encrypt, tag: tag, hintFileSize: hintFileSize, hintFileIsLarge: hintFileIsLarge, forceNoBigParts: forceNoBigParts).start(next: { next in
-                        subscriber.putNext(next)
-                    }, error: { error in
-                        subscriber.putError(error)
-                    }, completed: {
-                        subscriber.putCompletion()
+                    waiter.index = context.subscribers.add({ event in
+                        waiter.lastEvent = CFAbsoluteTimeGetCurrent()
+                        switch event {
+                        case let .next(next):
+                            subscriber.putNext(next)
+                            switch next {
+                            case .inputFile, .inputSecretFile:
+                                leave()
+                                subscriber.putCompletion()
+                            case .progress:
+                                break
+                            }
+                        case .failed:
+                            leave()
+                            waiter.direct.set(uploadDirectly())
+                        }
                     })
+                    let timer = SwiftSignalKit.Timer(timeout: 5.0, repeat: true, completion: {
+                        if waiter.index != nil && CFAbsoluteTimeGetCurrent() - waiter.lastEvent > 40.0 {
+                            Logger.shared.log("MessageMediaPreuploadManager", "the early upload is silent, the file goes by itself")
+                            leave()
+                            waiter.direct.set(uploadDirectly())
+                        }
+                    }, queue: queue)
+                    waiter.timer = timer
+                    timer.start()
+                    return ActionDisposable {
+                        waiter.direct.dispose()
+                        queue.async {
+                            leave()
+                        }
+                    }
+                } else {
+                    return uploadDirectly()
                 }
             } else {
                 subscriber.putError(.generic)

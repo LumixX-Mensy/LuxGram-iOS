@@ -492,8 +492,103 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
         self.footerContentNode.setMessage(message, mediaSubject: self.mediaSubject, displayInfo: self.displayInfo, translateToLanguage: self.translateToLanguage, peerIsCopyProtected: self.peerIsCopyProtected, displayTextRecognitionButton: self.displayTextRecognitionButton, displayStickersButton: self.displayStickersButton, animated: animated)
     }
     
-    fileprivate func setImage(userLocation: MediaResourceUserLocation, imageReference: ImageMediaReference) {
-        if self.contextAndMedia == nil || !self.contextAndMedia!.1.media.isEqual(to: imageReference.media) {
+    /// LuxGram: the photo with all its sizes and the one that is shown.
+    private var luxPhoto: (userLocation: MediaResourceUserLocation, reference: ImageMediaReference)?
+
+    /// The sizes Telegram keeps, the largest first. The tiny ones of the chat are no choice.
+    private static func luxPhotoSizes(_ image: TelegramMediaImage) -> [TelegramMediaImageRepresentation] {
+        var sides = Set<Int32>()
+        return image.representations.sorted(by: { luxPhotoSide($0) > luxPhotoSide($1) }).filter { size in
+            return luxPhotoSide(size) >= 300 && sides.insert(luxPhotoSide(size)).inserted
+        }
+    }
+
+    private static func luxPhotoSide(_ size: TelegramMediaImageRepresentation) -> Int32 {
+        return max(size.dimensions.width, size.dimensions.height)
+    }
+
+    /// The photo without what is larger than the chosen size.
+    private static func luxLimited(_ reference: ImageMediaReference) -> ImageMediaReference {
+        let limit = LuxSettings.current.photoSide
+        let image = reference.media
+        let sizes = luxPhotoSizes(image)
+        guard limit > 0, sizes.count > 1 else {
+            return reference
+        }
+        let side = luxPhotoSide(sizes.first(where: { luxPhotoSide($0) <= limit }) ?? sizes[sizes.count - 1])
+        let allowed = image.representations.filter { luxPhotoSide($0) <= side }
+        guard allowed.count < image.representations.count else {
+            return reference
+        }
+        return reference.withMedia(TelegramMediaImage(imageId: image.imageId, representations: allowed, immediateThumbnailData: image.immediateThumbnailData, reference: image.reference, partialReference: image.partialReference, flags: image.flags, video: image.video))
+    }
+
+    private func luxChoosePhotoSide(_ side: Int32) {
+        LuxSettingsStore.shared.update { current in
+            var updated = current
+            updated.photoSide = side
+            return updated
+        }
+        guard let photo = self.luxPhoto else {
+            return
+        }
+        self.contextAndMedia = nil
+        self.setImage(userLocation: photo.userLocation, imageReference: photo.reference)
+    }
+
+    private func luxPhotoQualityItem() -> ContextMenuItem? {
+        guard let image = self.luxPhoto?.reference.media else {
+            return nil
+        }
+        let sizes = ChatImageGalleryItemNode.luxPhotoSizes(image)
+        guard sizes.count > 1 else {
+            return nil
+        }
+        let strings = self.presentationData.strings
+        let shown = largestImageRepresentation(ChatImageGalleryItemNode.luxLimited(self.luxPhoto!.reference).media.representations) ?? sizes[0]
+        return .action(ContextMenuActionItem(text: luxString(strings, en: "Photo quality", ru: "Качество фото"), textLayout: .secondLineWithValue("\(shown.dimensions.width) × \(shown.dimensions.height)"), icon: { theme in
+            return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Settings"), color: theme.contextMenu.primaryColor)
+        }, action: { [weak self] c, _ in
+            guard let self else {
+                return
+            }
+            let formatting = DataSizeStringFormatting(presentationData: self.presentationData)
+            var items: [ContextMenuItem] = []
+            items.append(.action(ContextMenuActionItem(text: strings.Common_Back, icon: { theme in
+                return generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Back"), color: theme.contextMenu.primaryColor)
+            }, iconPosition: .left, action: { c, _ in
+                c?.popItems()
+            })))
+            items.append(.separator)
+            let add: (String, String?, Int32, Bool) -> Void = { [weak self] title, value, side, isChosen in
+                let layout: ContextMenuActionItemTextLayout
+                if let value {
+                    layout = .secondLineWithValue(value)
+                } else {
+                    layout = .singleLine
+                }
+                items.append(.action(ContextMenuActionItem(text: title, textLayout: layout, icon: { theme in
+                    return isChosen ? generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Check"), color: theme.contextMenu.primaryColor) : nil
+                }, action: { [weak self] _, f in
+                    f(.default)
+                    self?.luxChoosePhotoSide(side)
+                })))
+            }
+            let limit = LuxSettings.current.photoSide
+            add(luxString(strings, en: "As usual", ru: "Как обычно"), luxString(strings, en: "the best one", ru: "лучшее"), 0, limit <= 0)
+            for size in sizes {
+                let side = ChatImageGalleryItemNode.luxPhotoSide(size)
+                let bytes = size.resource.size ?? size.progressiveSizes.last.flatMap { Int64($0) }
+                add("\(size.dimensions.width) × \(size.dimensions.height)", bytes.flatMap { dataSizeString($0, formatting: formatting) }, side, limit > 0 && side == ChatImageGalleryItemNode.luxPhotoSide(shown))
+            }
+            c?.pushItems(items: .single(ContextController.Items(content: .list(items))))
+        }))
+    }
+
+    fileprivate func setImage(userLocation: MediaResourceUserLocation, imageReference wholeReference: ImageMediaReference) {
+        self.luxPhoto = (userLocation, wholeReference)
+        let imageReference = self.message?.adAttribute != nil ? wholeReference : ChatImageGalleryItemNode.luxLimited(wholeReference)
+        if self.contextAndMedia == nil || !self.contextAndMedia!.1.media.isEqual(to: wholeReference.media) {
             if let largestSize = largestRepresentationForPhoto(imageReference.media, maxSize: PixelDimensions(fullScreenImageMaxSize)) {
                 let displaySize = largestSize.dimensions.cgSize.fitted(fullScreenImageMaxSize).dividedByScreenScale().integralFloor
                 self.imageNode.asyncLayout()(TransformImageArguments(corners: ImageCorners(), imageSize: displaySize, boundingSize: displaySize, intrinsicInsets: UIEdgeInsets()))()
@@ -539,7 +634,7 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
             }
             self._rightBarButtonItems.set(.single(barButtonItems))
         }
-        self.contextAndMedia = (self.context, imageReference.abstract)
+        self.contextAndMedia = (self.context, wholeReference.abstract)
         self.updateFooter(animated: false)
     }
     
@@ -784,6 +879,10 @@ final class ChatImageGalleryItemNode: ZoomableContentGalleryItemNode {
                 }
             }
             
+            if let message = self.message, !message.containsSecretMedia, let item = self.luxPhotoQualityItem() {
+                items.append(item)
+            }
+
             if let peer, let message = self.message, canSendMessagesToPeer(peer) {
                 items.append(.action(ContextMenuActionItem(text: self.presentationData.strings.Conversation_ContextMenuReply, icon: { theme in generateTintedImage(image: UIImage(bundleImageName: "Chat/Context Menu/Reply"), color: theme.contextMenu.primaryColor)}, action: { [weak self] _, f in
                     if let self, let navigationController = self.baseNavigationController() {

@@ -178,6 +178,7 @@ enum ChatTitleCredibilityIcon: Equatable {
     case spam
     case verified
     case premium
+    case lux
     case emojiStatus(PeerEmojiStatus)
 }
 
@@ -321,6 +322,9 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
                                         titleStatusIcon = .emojiStatus(emojiStatus)
                                     } else if peer.isPremium && !premiumConfiguration.isPremiumDisabled {
                                         titleCredibilityIcon = .premium
+                                    }
+                                    if (titleCredibilityIcon == .none || titleCredibilityIcon == .premium) && LuxBadge.isShown(peer) {
+                                        titleCredibilityIcon = .lux
                                     }
                                     
                                     if peer.isVerified {
@@ -938,6 +942,8 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
             titleCredibilityContent = .none
         case .premium:
             titleCredibilityContent = .premium(color: self.theme.list.itemAccentColor)
+        case .lux:
+            titleCredibilityContent = .image(image: luxBadgeImage, tintColor: nil)
         case .verified:
             titleCredibilityContent = .verified(fillColor: self.theme.list.itemCheckColors.fillColor, foregroundColor: self.theme.list.itemCheckColors.foregroundColor, sizeType: .large)
         case .fake:
@@ -956,6 +962,8 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
             titleVerifiedContent = .none
         case .premium:
             titleVerifiedContent = .premium(color: self.theme.list.itemAccentColor)
+        case .lux:
+            titleVerifiedContent = .image(image: luxBadgeImage, tintColor: nil)
         case .verified:
             titleVerifiedContent = .verified(fillColor: self.theme.list.itemCheckColors.fillColor, foregroundColor: self.theme.list.itemCheckColors.foregroundColor, sizeType: .large)
         case .fake:
@@ -1149,7 +1157,11 @@ public final class ChatTitleView: UIView, NavigationBarTitleView {
         backgroundFrame = backgroundFrame.insetBy(dx: -12.0, dy: 0.0)
         let componentTransition = ComponentTransition(transition)
         componentTransition.setFrame(view: self.backgroundView, frame: backgroundFrame)
-        self.backgroundView.update(size: backgroundFrame.size, cornerRadius: backgroundFrame.height * 0.5, isDark: self.theme.overallDarkAppearance, tintColor: .init(kind: .panel), isInteractive: false, transition: componentTransition)
+        var glassKind: GlassBackgroundView.TintColor.Kind = .panel
+        if let tint = luxChatBarTint(isDark: self.theme.overallDarkAppearance) {
+            glassKind = .custom(style: .default, color: tint)
+        }
+        self.backgroundView.update(size: backgroundFrame.size, cornerRadius: backgroundFrame.height * 0.5, isDark: self.theme.overallDarkAppearance, tintColor: .init(kind: glassKind), isInteractive: false, transition: componentTransition)
         
         return availableSize
     }

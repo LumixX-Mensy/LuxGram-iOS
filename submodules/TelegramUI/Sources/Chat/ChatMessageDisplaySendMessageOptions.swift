@@ -34,6 +34,62 @@ private func makeRichTextSendPreview(context: AccountContext, content: ChatInput
     return ChatSendMessageRichTextPreview(context: context, instantPage: instantPage(from: content))
 }
 
+/// LuxGram: the same two switches that the preview of the forwarded messages has, for the menu of the "Send" button.
+private func luxForwardParams(selfController: ChatControllerImpl, peerId: EnginePeer.Id, messages: [EngineMessage], isPremium: Bool) -> SendMessageActionSheetControllerParams.SendMessage.LuxForward? {
+    if messages.isEmpty || peerId.namespace == Namespaces.Peer.SecretChat {
+        return nil
+    }
+    let accountPeerId = selfController.context.account.peerId
+    var senders = Set<EnginePeer.Id>()
+    var hasCaptions = false
+    var hasNotOwn = false
+    var hasOther = false
+    for engineMessage in messages {
+        let message = engineMessage._asMessage()
+        if message.richText != nil && !isPremium {
+            return nil // the server does not take such a copy
+        }
+        if let author = message.effectiveAuthor {
+            senders.insert(author.id)
+            if message.id.peerId != accountPeerId || message.forwardInfo != nil {
+                hasNotOwn = true
+            }
+        }
+        var isPlain = true
+        for media in message.media {
+            if media is TelegramMediaPaidContent {
+                return nil
+            } else if media is TelegramMediaDice || media is TelegramMediaWidget {
+                isPlain = false
+            } else if media is TelegramMediaImage || media is TelegramMediaFile {
+                if !message.text.isEmpty {
+                    hasCaptions = true
+                }
+            }
+        }
+        if isPlain {
+            hasOther = true
+        }
+    }
+    let state = selfController.presentationInterfaceState.interfaceState.forwardOptionsState
+    return SendMessageActionSheetControllerParams.SendMessage.LuxForward(
+        canHideNames: hasNotOwn && hasOther,
+        hasCaptions: hasCaptions,
+        severalSenders: senders.count > 1,
+        hideNames: state?.hideNames ?? false,
+        hideCaptions: state?.hideCaptions ?? false,
+        update: { [weak selfController] hideNames, hideCaptions in
+            selfController?.interfaceInteraction?.updateForwardOptionsState({ current in
+                var updated = current
+                updated.hideNames = hideNames
+                updated.hideCaptions = hideCaptions
+                updated.unhideNamesOnCaptionChange = false
+                return updated
+            })
+        }
+    )
+}
+
 func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, node: ASDisplayNode, gesture: ContextGesture) {
     guard let peerId = selfController.chatLocation.peerId, let textInputView = selfController.chatDisplayNode.textInputView(), let layout = selfController.validLayout else {
         return
@@ -78,6 +134,19 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
         editMessages = .single([])
     }
     
+    let luxForwardMessages: Signal<[EngineMessage], NoError>
+    if selfController.presentationInterfaceState.interfaceState.editMessage == nil, let forwardMessageIds = selfController.presentationInterfaceState.interfaceState.forwardMessageIds, !forwardMessageIds.isEmpty {
+        let engine = selfController.context.engine
+        luxForwardMessages = combineLatest(forwardMessageIds.map { id -> Signal<EngineMessage?, NoError> in
+            return engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: id))
+        })
+        |> map { messages -> [EngineMessage] in
+            return messages.compactMap { $0 }
+        }
+    } else {
+        luxForwardMessages = .single([])
+    }
+    
     var currentMessageEffect: ChatSendMessageActionSheetControllerSendParameters.Effect?
     if selfController.presentationInterfaceState.interfaceState.editMessage == nil {
         if let sendMessageEffect = selfController.presentationInterfaceState.interfaceState.sendMessageEffect {
@@ -99,9 +168,10 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
         hasPremium,
         editMessages,
         ChatSendMessageContextScreen.initialData(context: selfController.context, currentMessageEffectId: currentMessageEffect?.id),
-        alwaysUseAI
+        alwaysUseAI,
+        luxForwardMessages
     )
-    |> deliverOnMainQueue).startStandalone(next: { [weak selfController] peerView, effectItems, availableMessageEffects, hasPremium, editMessages, initialData, alwaysUseAI in
+    |> deliverOnMainQueue).startStandalone(next: { [weak selfController] peerView, effectItems, availableMessageEffects, hasPremium, editMessages, initialData, alwaysUseAI, luxForwardMessages in
         guard let selfController, let peer = peerViewMainPeer(peerView) else {
             return
         }
@@ -257,6 +327,8 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                 }
             }
             
+            let luxForward = luxForwardParams(selfController: selfController, peerId: peerId, messages: luxForwardMessages, isPremium: hasPremium)
+            
             let controller = makeChatSendMessageActionSheetController(
                 initialData: initialData,
                 context: selfController.context,
@@ -284,7 +356,8 @@ func chatMessageDisplaySendMessageOptions(selfController: ChatControllerImpl, no
                     hasTimers: false,
                     sendPaidMessageStars: selfController.presentationInterfaceState.sendPaidMessageStars,
                     isMonoforum: selfController.presentationInterfaceState.renderedPeer?.peer?.isMonoForum ?? false,
-                    aiRewrite: aiRewrite
+                    aiRewrite: aiRewrite,
+                    luxForward: luxForward
                 )),
                 hasEntityKeyboard: hasEntityKeyboard,
                 gesture: gesture,

@@ -18,7 +18,7 @@ public func luxInstallSnow(in window: UIWindow) {
 }
 
 /// Tells about every touch and takes none of them.
-private final class LuxTouchWatcher: UIGestureRecognizer {
+final class LuxTouchWatcher: UIGestureRecognizer {
     private let touched: () -> Void
 
     init(touched: @escaping () -> Void) {

@@ -1808,8 +1808,21 @@ final class MessageHistoryTable: Table {
         })
     }
     
-    private func justUpdate(_ index: MessageIndex, message: InternalStoreMessage, keepLocalTags: Bool, sharedKey: ValueBoxKey, sharedBuffer: WriteBuffer, sharedEncoder: PostboxEncoder, unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], updatedGroupInfos: inout [MessageId: MessageGroupInfo], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation], updatedMedia: inout [MediaId: Media?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation]) -> (IntermediateMessage, MessageTags, Int64?)? {
+    /// LuxGram: a newer version of a stored message with the media the stored one has, when the server took it away.
+    private func luxVersionWithMedia(_ message: InternalStoreMessage, previousMessage: IntermediateMessage) -> InternalStoreMessage {
+        if !self.seedConfiguration.luxMayLoseMedia(message.attributes, message.media) {
+            return message
+        }
+        let previousMedia = self.renderMessageMedia(referencedMedia: previousMessage.referencedMedia, embeddedMediaData: previousMessage.embeddedMediaData)
+        guard let version = self.seedConfiguration.luxVersionWithMedia(MessageHistoryTable.renderMessageAttributes(previousMessage), previousMedia, message.attributes, message.media, message.tags, message.flags.contains(.Incoming)) else {
+            return message
+        }
+        return message.luxWithMedia(attributes: version.attributes, media: version.media, tags: version.tags)
+    }
+
+    private func justUpdate(_ index: MessageIndex, message newMessage: InternalStoreMessage, keepLocalTags: Bool, sharedKey: ValueBoxKey, sharedBuffer: WriteBuffer, sharedEncoder: PostboxEncoder, unsentMessageOperations: inout [IntermediateMessageHistoryUnsentOperation], updatedMessageTagSummaries: inout [MessageHistoryTagsSummaryKey: MessageHistoryTagNamespaceSummary], invalidateMessageTagSummaries: inout [InvalidatedMessageHistoryTagsSummaryEntryOperation], updatedGroupInfos: inout [MessageId: MessageGroupInfo], localTagsOperations: inout [IntermediateMessageHistoryLocalTagsOperation], timestampBasedMessageAttributesOperations: inout [TimestampBasedMessageAttributesOperation], updatedMedia: inout [MediaId: Media?], globalTagsOperations: inout [GlobalMessageHistoryTagsOperation]) -> (IntermediateMessage, MessageTags, Int64?)? {
         if let previousMessage = self.getMessage(index) {
+            let message = self.luxVersionWithMedia(newMessage, previousMessage: previousMessage)
             var mediaToUpdate: [Media] = []
             
             var previousEmbeddedMediaWithIds: [(MediaId, Media)] = []

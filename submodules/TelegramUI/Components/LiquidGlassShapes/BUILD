@@ -55,7 +55,6 @@ swift_library(
     deps = [
         "//submodules/Display",
         "//submodules/MetalEngine",
-        "//submodules/TelegramCore",
         "//submodules/TelegramUI/Components/GlassBackgroundComponent",
     ],
     visibility = [

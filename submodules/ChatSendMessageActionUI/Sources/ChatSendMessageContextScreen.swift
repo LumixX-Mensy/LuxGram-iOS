@@ -187,6 +187,8 @@ final class ChatSendMessageContextScreenComponent: Component {
         private var isUpdating: Bool = false
         
         private var mediaCaptionIsAbove: Bool = false
+        private var luxHideNames: Bool = false
+        private var luxHideCaptions: Bool = false
         
         private let messageEffectDisposable = MetaDisposable()
         private var selectedMessageEffect: AvailableMessageEffects.MessageEffect?
@@ -354,6 +356,8 @@ final class ChatSendMessageContextScreenComponent: Component {
                 switch component.params {
                 case let .sendMessage(sendMessage):
                     self.mediaCaptionIsAbove = sendMessage.mediaCaptionIsAbove?.0 ?? false
+                    self.luxHideNames = sendMessage.luxForward?.hideNames ?? false
+                    self.luxHideCaptions = sendMessage.luxForward?.hideCaptions ?? false
                     
                     self.selectedMessageEffect = component.initialData.messageEffect
                 case let .editMessage(editMessage):
@@ -556,6 +560,56 @@ final class ChatSendMessageContextScreenComponent: Component {
                     }
                 )))
                 
+                items.append(.separator)
+            }
+            if case let .sendMessage(sendMessage) = component.params, let luxForward = sendMessage.luxForward, luxForward.canHideNames || luxForward.hasCaptions {
+                let strings = presentationData.strings
+                // A caption can't be hidden under a name that is shown: the server takes away both or the name alone.
+                let change: (Bool, Bool) -> Void = { [weak self] names, captions in
+                    guard let self else {
+                        return
+                    }
+                    self.luxHideNames = names
+                    self.luxHideCaptions = captions
+                    luxForward.update(names, captions)
+                    if !self.isUpdating {
+                        self.state?.updated(transition: .spring(duration: 0.35))
+                    }
+                }
+                let hideNames = self.luxHideNames
+                let hideCaptions = self.luxHideCaptions
+                if luxForward.canHideNames {
+                    let text: String
+                    if luxForward.severalSenders {
+                        text = hideNames ? strings.Conversation_ForwardOptions_ShowSendersNames : strings.Conversation_ForwardOptions_HideSendersNames
+                    } else {
+                        text = hideNames ? strings.Conversation_ForwardOptions_ShowSendersName : strings.Conversation_ForwardOptions_HideSendersName
+                    }
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("luxHideNames"),
+                        text: text,
+                        icon: { _ in
+                            return nil
+                        }, iconAnimation: ContextMenuActionItem.IconAnimation(
+                            name: !hideNames ? "message_preview_person_on" : "message_preview_person_off"
+                        ), action: { _, _ in
+                            change(!hideNames, !hideNames && hideCaptions)
+                        }
+                    )))
+                }
+                if luxForward.hasCaptions {
+                    items.append(.action(ContextMenuActionItem(
+                        id: AnyHashable("luxHideCaptions"),
+                        text: hideCaptions ? strings.Conversation_ForwardOptions_ShowCaption : strings.Conversation_ForwardOptions_HideCaption,
+                        icon: { _ in
+                            return nil
+                        }, iconAnimation: ContextMenuActionItem.IconAnimation(
+                            name: !hideCaptions ? "message_preview_caption_off" : "message_preview_caption_on"
+                        ), action: { _, _ in
+                            change(hideNames || !hideCaptions, !hideCaptions)
+                        }
+                    )))
+                }
                 items.append(.separator)
             }
             if case let .sendMessage(sendMessage) = component.params, let aiRewrite = sendMessage.aiRewrite {

@@ -19,6 +19,7 @@ swift_library(
         "//submodules/TelegramStringFormatting",
         "//submodules/ComponentFlow",
         "//submodules/TelegramUI/Components/AlertComponent",
+        "//submodules/TelegramUI/Components/AlertComponent/AlertInputFieldComponent",
         "//submodules/TelegramUI/Components/AlertComponent/AlertMultilineInputFieldComponent",
     ],
     visibility = [

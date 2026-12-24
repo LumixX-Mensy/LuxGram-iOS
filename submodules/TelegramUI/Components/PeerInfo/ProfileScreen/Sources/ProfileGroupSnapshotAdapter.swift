@@ -220,7 +220,7 @@ extension ProfileSnapshot {
                 canSetAutoDelete: !group.hasBannedPermission(.banChangeInfo),
                 autoDeleteSeconds: autoDeleteSeconds,
                 canClearForMe: true,
-                canClearForEveryone: isOwner,
+                canClearForEveryone: isOwner || group.luxCanClearForEveryone,
                 leaveInHeader: buttonKeys.contains(.leave),
                 canDeleteHistory: false
             )
@@ -248,7 +248,7 @@ extension ProfileSnapshot {
                 autoDeleteSeconds: autoDeleteSeconds,
                 // A public group's history cannot be cleared for the viewer alone (`ClearPeerHistory`).
                 canClearForMe: channel.addressName == nil,
-                canClearForEveryone: canDeleteHistory,
+                canClearForEveryone: canDeleteHistory || channel.luxCanClearForEveryone,
                 leaveInHeader: buttonKeys.contains(.leave),
                 canDeleteHistory: canDeleteHistory
             )
@@ -258,7 +258,7 @@ extension ProfileSnapshot {
 
         self.init(
             title: title,
-            statusText: statusText,
+            statusText: luxProfileStatus(statusText, peerId: peer.id),
             level: nil,
             badge: badges.credibility,
             look: look,

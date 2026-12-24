@@ -1629,7 +1629,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         }
         replyRecognizer.shouldBegin = { [weak self, weak replyRecognizer] in
             if let strongSelf = self, let item = strongSelf.item {
-                if strongSelf.selectionNode != nil {
+                if strongSelf.selectionNode != nil || LuxSettings.current.noSwipeReply {
                     return false
                 }
                 // A drag the content claims for itself (a message widget's touch-action) is not a swipe.
@@ -2221,6 +2221,19 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
             allowFullWidth = true
         }
         
+        if LuxSettings.current.noShare && !isAd && needsShareButton {
+            // A video message of a channel has the button of its comments there, that one stays.
+            let isInstantVideo = item.message.media.contains(where: { media in
+                if let file = media as? TelegramMediaFile {
+                    return file.isInstantVideo
+                }
+                return false
+            })
+            if !(isInstantVideo && hasCommentButton(item: item)) {
+                needsShareButton = false
+            }
+        }
+
         // Without bubbles there is no share button beside incoming messages: sharing stays in the context menu. An ad
         // keeps its close and more buttons there.
         if bubbleStyle.isBubbleless && !isAd {
@@ -2829,6 +2842,8 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                     currentCredibilityIcon = (.animation(content: .customEmoji(fileId: emojiStatus.fileId), size: CGSize(width: 20.0, height: 20.0), placeholderColor: incoming ? item.presentationData.theme.theme.chat.message.incoming.mediaPlaceholderColor : item.presentationData.theme.theme.chat.message.outgoing.mediaPlaceholderColor, themeColor: color.withMultipliedAlpha(0.4), loopMode: .count(2)), emojiStatus.color.flatMap { UIColor(rgb: UInt32(bitPattern: $0)) })
                 } else if effectiveAuthor.isVerified {
                     currentCredibilityIcon = (.verified(fillColor: item.presentationData.theme.theme.list.itemCheckColors.fillColor, foregroundColor: item.presentationData.theme.theme.list.itemCheckColors.foregroundColor, sizeType: .compact), nil)
+                } else if LuxBadge.isShown(effectiveAuthor) {
+                    currentCredibilityIcon = (.image(image: luxBadgeImage, tintColor: nil), nil)
                 } else if effectiveAuthor.isPremium {
                     currentCredibilityIcon = (.premium(color: color.withMultipliedAlpha(0.4)), nil)
                 }
@@ -4465,6 +4480,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
         strongSelf.mainContainerNode.frame = CGRect(origin: CGPoint(x: 0.0, y: strongSelf.trailingItemSpaceOffset), size: layout.contentSize)
         strongSelf.mainContextSourceNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)
         strongSelf.mainContextSourceNode.contentNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)
+        strongSelf.mainContainerNode.alpha = CGFloat(item.content.firstMessage.luxAlpha)
         strongSelf.contentContainersWrapperNode.frame = CGRect(origin: CGPoint(), size: layout.contentSize)
         
         strongSelf.appliedItem = item
@@ -6702,9 +6718,7 @@ public class ChatMessageBubbleItemNode: ChatMessageItemView, ChatMessagePreviewI
                 } else if case .tap = gesture {
                     item.controllerInteraction.clickThroughMessage(self.view, location)
                 } else if case .doubleTap = gesture {
-                    if LuxSettings.current.doubleTapEdit && !item.message.flags.contains(.Incoming) {
-                        item.controllerInteraction.setupEditMessage(item.message.id, { _ in })
-                    } else if canAddMessageReactions(message: EngineMessage(item.message)) {
+                    if canAddMessageReactions(message: EngineMessage(item.message)) {
                         item.controllerInteraction.updateMessageReaction(item.message, .default, false, nil)
                     }
                 }

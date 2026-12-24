@@ -610,7 +610,8 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             if arguments.edited {
                 if let useEditedTimestamp = arguments.context.getAppConfigValue("message_primary_edited_date") as? Bool, useEditedTimestamp {
                 } else {
-                    updatedDateText = "\(arguments.presentationData.strings.Conversation_MessageEditedLabel) \(updatedDateText)"
+                    let editedLabel = LuxSettings.current.editedIcon ? "✎" : arguments.presentationData.strings.Conversation_MessageEditedLabel
+                    updatedDateText = "\(editedLabel) \(updatedDateText)"
                 }
             }
             if let impressionCount = arguments.impressionCount {
@@ -618,7 +619,7 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
             }
             
             let dateFont = Font.regular(floor(arguments.presentationData.fontSize.baseDisplaySize * 11.0 / 17.0))
-            let (date, dateApply) = dateLayout(TextNodeLayoutArguments(attributedString: NSAttributedString(string: updatedDateText, font: dateFont, textColor: dateColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .middle, constrainedSize: arguments.constrainedSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
+            let (date, dateApply) = dateLayout(TextNodeLayoutArguments(attributedString: luxDateString(updatedDateText, dateText: arguments.dateText, font: dateFont, color: dateColor), backgroundColor: nil, maximumNumberOfLines: 1, truncationType: .middle, constrainedSize: arguments.constrainedSize, alignment: .natural, cutout: nil, insets: UIEdgeInsets()))
             
             let checkOffset = floor(arguments.presentationData.fontSize.baseDisplaySize * 6.0 / 17.0)
             
@@ -1582,4 +1583,18 @@ public class ChatMessageDateAndStatusNode: ASDisplayNode {
 
 public func shouldDisplayInlineDateReactions(message: EngineMessage, isPremium: Bool, forceInline: Bool) -> Bool {
     return false
+}
+
+/// The time of a message, with the mark of a deleted one in the color chosen for it.
+private func luxDateString(_ text: String, dateText: String, font: UIFont, color: UIColor) -> NSAttributedString {
+    let result = NSMutableAttributedString(attributedString: NSAttributedString(string: text, font: font, textColor: color))
+    let settings = LuxSettings.current
+    let mark = settings.deletedMark
+    if let markColor = settings.markColorValue, !mark.isEmpty, dateText.hasPrefix("\(mark) ") {
+        let range = (text as NSString).range(of: "\(mark) ")
+        if range.location != NSNotFound {
+            result.addAttribute(.foregroundColor, value: UIColor(rgb: markColor), range: range)
+        }
+    }
+    return result
 }

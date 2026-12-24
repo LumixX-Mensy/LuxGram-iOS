@@ -78,7 +78,8 @@ final class SettingsModelTests: XCTestCase {
         var f = self.facts()
         f.notificationsWarning = true
         f.powerSavingOn = true
-        XCTAssertEqual(self.rows(f, in: .advanced), [.lux, .notifications(warning: true), .privacy, .dataAndStorage, .appearance, .powerSaving(isOn: true), .language])
+        XCTAssertEqual(self.rows(f, in: .lux), [.lux])
+        XCTAssertEqual(self.rows(f, in: .advanced), [.notifications(warning: true), .privacy, .dataAndStorage, .appearance, .powerSaving(isOn: true), .language])
     }
 
     func testPaymentRowsFollowPremiumDisabledAndBalances() {
@@ -164,7 +165,7 @@ final class SettingsModelTests: XCTestCase {
         f.suggestion = .setupPassword
         f.hasPassport = true
         let sections = settingsSections(f).map(\.section)
-        XCTAssertEqual(sections, [.edit, .phone, .myProfile, .shortcuts, .advanced, .payment, .extra, .support])
+        XCTAssertEqual(sections, [.edit, .phone, .lux, .myProfile, .shortcuts, .advanced, .payment, .extra, .support])
         XCTAssertEqual(self.rows(f, in: .myProfile), [.myProfile])
         XCTAssertEqual(self.rows(f, in: .support), [.askQuestion, .faq, .features])
     }

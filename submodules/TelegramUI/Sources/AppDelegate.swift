@@ -21,7 +21,6 @@ import UndoUI
 import LegacyUI
 import PassportUI
 import SettingsUI
-import MtProtoKit
 import AppBundle
 import UrlHandling
 import OpenSSLEncryptionProvider
@@ -56,6 +55,7 @@ import WalletContext
 import WalletSendScreen
 import PasscodeCore
 import LiquidGlassShapes
+import GlassBackgroundComponent
 import MTProtoRustEngine
 import ChatControllerInteraction
 import ChatMediaSend
@@ -278,6 +278,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var replyFromNotificationsDisposables = DisposableSet()
     private var watchedCallsDisposables = DisposableSet()
     
+    private var luxRefresh: LuxRefresh?
     private var _notificationTokenPromise: Promise<Data>?
     private let voipTokenPromise = Promise<Data>()
     
@@ -343,36 +344,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         precondition(!testIsLaunched)
         testIsLaunched = true
-        LuxSettings.recordLogin()
-        Font.customFontName = LuxSettings.current.customFontName
-        if LuxSettings.current.dnsOverHttps {
-            let server = LuxSettings.current.customDnsServer.isEmpty ? "https://1.1.1.1/dns-query" : LuxSettings.current.customDnsServer
-            MTDNS.dohResolver = { hostname, completion in
-                let urlString = "\(server)?name=\(hostname)&type=A"
-                guard let url = URL(string: urlString) else {
-                    completion(nil)
-                    return
-                }
-                var request = URLRequest(url: url)
-                request.setValue("application/dns-json", forHTTPHeaderField: "Accept")
-                request.timeoutInterval = 5.0
-                URLSession.shared.dataTask(with: request) { data, _, _ in
-                    guard let data = data,
-                          let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                          let answers = json["Answer"] as? [[String: Any]] else {
-                        completion(nil)
-                        return
-                    }
-                    for answer in answers {
-                        if let type = answer["type"] as? Int, type == 1, let ip = answer["data"] as? String {
-                            completion(ip)
-                            return
-                        }
-                    }
-                    completion(nil)
-                }.resume()
-            }
-        }
+        LuxStarts.record()
+        Font.luxFamily = LuxSettings.current.font
+        GlassBackgroundView.useCustomGlassImpl = LuxSettings.current.noGlass
         CrashReportCollector.shared.start()
         // Before any account asks for the speech model list: the library's version and this build.
         ChatInputDictationModels.registerClient()
@@ -473,8 +447,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.window = window
         self.nativeWindow = window
         
+        luxInstallMotion(in: window)
         luxInstallSnow(in: window)
-        luxInstallAnimatedTheme(in: window)
         
         hostView.containerView.layer.addSublayer(MetalEngine.shared.rootLayer)
         // On the first start after an update, compile the pipelines that would otherwise stall their first use.
@@ -1534,7 +1508,18 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
                     print("Launch to ready took \((CFAbsoluteTimeGetCurrent() - launchStartTime) * 1000.0) ms")
 
                     self.mainWindow.debugAction = nil
-                    self.mainWindow.viewController = context.rootController
+                    if firstTime {
+                        self.mainWindow.viewController = context.rootController
+                    } else {
+                        // LuxGram: Santa brings another account
+                        LuxSleighFlight.fly(over: self.mainWindow.hostView.containerView, change: { [weak appDelegate = self] in
+                            guard let appDelegate, appDelegate.contextValue === context else {
+                                return nil
+                            }
+                            appDelegate.mainWindow.viewController = context.rootController
+                            return context.rootController.view
+                        })
+                    }
                     
                     #if DEBUG
                     if firstTime {
@@ -1754,6 +1739,10 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.maybeCheckForUpdates()
         
         if #available(iOS 13.0, *) {
+            let luxRefresh = LuxRefresh(context: self.sharedContextPromise.get())
+            luxRefresh.register()
+            self.luxRefresh = luxRefresh
+            
             let cleanupTaskId = "\(baseAppBundleId).cleanup"
             
             BGTaskScheduler.shared.register(forTaskWithIdentifier: cleanupTaskId, using: DispatchQueue.main) { task in
@@ -2185,6 +2174,8 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     }
 
     func handleDidEnterBackground() {
+        LuxChatLocks.shared.lockAll()
+        self.luxRefresh?.schedule()
         let _ = (self.sharedContextPromise.get()
         |> take(1)
         |> deliverOnMainQueue).start(next: { sharedApplicationContext in
@@ -2272,6 +2263,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
         self.isActiveValue = true
         self.isActivePromise.set(true)
         self.chatReadHold.didBecomeActive()
+        self.luxRefresh?.clear()
 
         self.resetBadge()
         
@@ -2307,6 +2299,7 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         Logger.shared.log("App \(self.episodeId)", "register for notifications: didFailToRegisterForRemoteNotificationsWithError (error: \(error))")
+        LuxAddress.refused()
     }
     
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable : Any], fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {

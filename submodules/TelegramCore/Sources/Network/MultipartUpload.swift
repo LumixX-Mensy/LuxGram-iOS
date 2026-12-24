@@ -119,8 +119,22 @@ enum HeaderPartState {
     case ready
 }
 
+/// Which connection carried a file after the shared one was silent: the next files take it at once.
+private enum LuxUploadRoute {
+    private static let state = Atomic<(attempt: Int, until: Double)>(value: (attempt: 0, until: 0.0))
+    
+    static func worked(attempt: Int) {
+        let _ = LuxUploadRoute.state.swap((attempt: attempt, until: CFAbsoluteTimeGetCurrent() + 30.0 * 60.0))
+    }
+    
+    static var attempt: Int? {
+        let state = LuxUploadRoute.state.with { $0 }
+        return CFAbsoluteTimeGetCurrent() < state.until ? state.attempt : nil
+    }
+}
+
 final class MultipartUploadManager {
-    let parallelParts: Int
+    var parallelParts: Int
     var defaultPartSize: Int64
     var bigTotalParts: Int?
     var bigParts: Bool
@@ -140,6 +154,25 @@ final class MultipartUploadManager {
     var uploadingParts: [Int64: (Int64, Disposable)] = [:]
     var uploadedParts: [Int64: Int64] = [:]
     
+    /// A part that is on its way, kept to send it again over another connection.
+    private struct LuxSentPart {
+        let part: UploadPart
+        let size: Int64
+        let completed: () -> Void
+    }
+    
+    private var luxSentParts: [Int64: LuxSentPart] = [:]
+    /// Opens a connection of its own for this file, used when the shared one stopped answering.
+    private let luxOpenSpare: (Int) -> Signal<Download, NoError>
+    private let luxUploadSparePart: (Download, UploadPart) -> Signal<Void, UploadPartError>
+    /// The server asked to wait: that is no silence.
+    private let luxIsWaiting: () -> Bool
+    private var luxSpare: Download?
+    private var luxStallCount = 0
+    private var luxSpareAttempt = 0
+    private var luxLastAnswer: Double = 0.0
+    private var luxStallTimer: SwiftSignalKit.Timer?
+    
     let dataDisposable = MetaDisposable()
     var resourceData: MultipartUploadData?
     
@@ -150,8 +183,11 @@ final class MultipartUploadManager {
     
     let state: MultipartUploadState
     
-    init(headerSize: @escaping () -> Int64, data: Signal<MultipartUploadData, NoError>, encryptionKey: SecretFileEncryptionKey?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool, useLargerParts: Bool, increaseParallelParts: Bool, uploadPart: @escaping (UploadPart) -> Signal<Void, UploadPartError>, progress: @escaping (Float) -> Void, completed: @escaping (MultipartIntermediateResult?) -> Void) {
+    init(headerSize: @escaping () -> Int64, data: Signal<MultipartUploadData, NoError>, encryptionKey: SecretFileEncryptionKey?, hintFileSize: Int64?, hintFileIsLarge: Bool, forceNoBigParts: Bool, useLargerParts: Bool, increaseParallelParts: Bool, uploadPart: @escaping (UploadPart) -> Signal<Void, UploadPartError>, luxOpenSpare: @escaping (Int) -> Signal<Download, NoError>, luxUploadSparePart: @escaping (Download, UploadPart) -> Signal<Void, UploadPartError>, luxIsWaiting: @escaping () -> Bool, progress: @escaping (Float) -> Void, completed: @escaping (MultipartIntermediateResult?) -> Void) {
         self.dataSignal = data
+        self.luxOpenSpare = luxOpenSpare
+        self.luxUploadSparePart = luxUploadSparePart
+        self.luxIsWaiting = luxIsWaiting
         
         var fileId: Int64 = 0
         arc4random_buf(&fileId, 8)
@@ -213,6 +249,9 @@ final class MultipartUploadManager {
     
     func start() {
         self.queue.async { [self] in
+            if let attempt = LuxUploadRoute.attempt {
+                self.luxTakeSpare(attempt: attempt)
+            }
             self.dataDisposable.set((self.dataSignal
             |> deliverOn(self.queue)).startStrict(next: { [weak self] data in
                 if let strongSelf = self {
@@ -220,15 +259,102 @@ final class MultipartUploadManager {
                     strongSelf.checkState()
                 }
             }))
+            
+            let luxStallTimer = SwiftSignalKit.Timer(timeout: 2.0, repeat: true, completion: { [weak self] in
+                self?.luxCheckStall()
+            }, queue: self.queue)
+            self.luxStallTimer = luxStallTimer
+            luxStallTimer.start()
         }
     }
     
     func cancel() {
         self.queue.async {
+            self.luxStallTimer?.invalidate()
+            self.luxStallTimer = nil
+            self.luxSentParts.removeAll()
             for (_, (_, disposable)) in self.uploadingParts {
                 disposable.dispose()
             }
         }
+    }
+    
+    /// Sends one part and remembers it until the server has it. An error of the connection is not the end of the file.
+    private func luxSend(offset: Int64, size: Int64, part: UploadPart, completed: @escaping () -> Void) {
+        if self.uploadingParts.isEmpty {
+            self.luxLastAnswer = CFAbsoluteTimeGetCurrent()
+        }
+        self.luxSentParts[offset] = LuxSentPart(part: part, size: size, completed: completed)
+        
+        let upload: Signal<Void, UploadPartError>
+        if let luxSpare = self.luxSpare {
+            upload = self.luxUploadSparePart(luxSpare, part)
+        } else {
+            upload = self.uploadPart(part)
+        }
+        let signal = luxRepeatedPart(upload, attempt: 1, queue: self.queue)
+        |> deliverOn(self.queue)
+        self.uploadingParts[offset] = (size, signal.startStrict(error: { [weak self] _ in
+            self?.completed(nil)
+        }, completed: { [weak self] in
+            guard let self else {
+                return
+            }
+            self.luxLastAnswer = CFAbsoluteTimeGetCurrent()
+            if self.luxSpare != nil && self.luxStallCount > 0 {
+                LuxUploadRoute.worked(attempt: self.luxSpareAttempt)
+            }
+            self.luxSentParts.removeValue(forKey: offset)
+            completed()
+        }))
+    }
+    
+    /// One recording whose connection is stuck would hold up every next one in its chat. When the server has been silent
+    /// for too long, everything that is on its way goes again over a new connection.
+    private func luxCheckStall() {
+        if self.uploadingParts.isEmpty {
+            return
+        }
+        let now = CFAbsoluteTimeGetCurrent()
+        if self.luxIsWaiting() {
+            self.luxLastAnswer = now
+            return
+        }
+        var sentBytes: Int64 = 0
+        for (_, (size, _)) in self.uploadingParts {
+            sentBytes += size
+        }
+        // A slow network is no stuck connection: 20 KB in a second is enough to be waited for, 40 KB the first time.
+        let speed = self.luxStallCount == 0 ? 40.0 : 20.0
+        let limit = max(6.0 + 4.0 * Double(min(self.luxStallCount, 3)), Double(sentBytes) / (speed * 1024.0))
+        if now - self.luxLastAnswer < limit {
+            return
+        }
+        self.luxStallCount += 1
+        self.luxLastAnswer = now
+        Logger.shared.log("MultipartUpload", "no answer for \(Int(limit)) s, \(self.uploadingParts.count) parts go again over a new connection")
+        
+        LuxSendLog.add(en: "no answer for \(Int(limit)) s, trying another connection", ru: "\(Int(limit)) с без ответа, пробую другое соединение")
+        
+        self.luxTakeSpare(attempt: self.luxSpareAttempt + 1)
+    }
+    
+    /// Everything that is on its way goes again over another connection. The server takes a part twice without harm.
+    private func luxTakeSpare(attempt: Int) {
+        self.luxSpareAttempt = attempt
+        let _ = (self.luxOpenSpare(attempt)
+        |> take(1)
+        |> deliverOn(self.queue)).startStandalone(next: { [weak self] download in
+            guard let self else {
+                return
+            }
+            self.luxSpare = download
+            let sentParts = self.luxSentParts
+            for (offset, sentPart) in sentParts {
+                self.uploadingParts[offset]?.1.dispose()
+                self.luxSend(offset: offset, size: sentPart.size, part: sentPart.part, completed: sentPart.completed)
+            }
+        })
     }
     
     func checkState() {
@@ -249,6 +375,7 @@ final class MultipartUploadManager {
                     if self.useLargerParts {
                         self.defaultPartSize = 256 * 1024
                     } else {
+                        // As Telegram itself does it: larger parts got stuck on some phones.
                         self.defaultPartSize = 16 * 1024
                     }
                     self.bigTotalParts = nil
@@ -326,8 +453,7 @@ final class MultipartUploadManager {
                         if self.bigParts && resourceData.complete && partOffset + partSize == resourceData.size {
                             currentBigTotalParts = Int(resourceData.size / self.defaultPartSize) + (resourceData.size % self.defaultPartSize == 0 ? 0 : 1)
                         }
-                        let part = self.uploadPart(UploadPart(fileId: self.fileId, index: partIndex, data: partData, bigTotalParts: currentBigTotalParts, bigPart: self.bigParts))
-                        |> deliverOn(self.queue)
+                        let part = UploadPart(fileId: self.fileId, index: partIndex, data: partData, bigTotalParts: currentBigTotalParts, bigPart: self.bigParts)
                         if partIndex == 0 {
                             switch self.headerPartState {
                                 case .notStarted:
@@ -336,18 +462,16 @@ final class MultipartUploadManager {
                                     break
                             }
                         }
-                        self.uploadingParts[nextOffset] = (partSize, part.startStrict(error: { [weak self] _ in
-                            self?.completed(nil)
-                        }, completed: { [weak self] in
+                        self.luxSend(offset: partOffset, size: partSize, part: part, completed: { [weak self] in
                             if let strongSelf = self {
-                                strongSelf.uploadingParts.removeValue(forKey: nextOffset)?.1.dispose()
+                                strongSelf.uploadingParts.removeValue(forKey: partOffset)?.1.dispose()
                                 strongSelf.uploadedParts[partOffset] = partSize
                                 if partIndex == 0 {
                                     strongSelf.headerPartState = .ready
                                 }
                                 strongSelf.checkState()
                             }
-                        }))
+                        })
                     } else {
                         self.completed(nil)
                         return
@@ -406,11 +530,8 @@ final class MultipartUploadManager {
             if self.bigParts {
                 currentBigTotalParts = Int(resourceData.size / self.defaultPartSize) + (resourceData.size % self.defaultPartSize == 0 ? 0 : 1)
             }
-            let part = self.uploadPart(UploadPart(fileId: self.fileId, index: Int(partOffset / self.defaultPartSize), data: partData, bigTotalParts: currentBigTotalParts, bigPart: self.bigParts))
-            |> deliverOn(self.queue)
-            self.uploadingParts[partOffset] = (partSize, part.startStrict(error: { [weak self] _ in
-                self?.completed(nil)
-            }, completed: { [weak self] in
+            let part = UploadPart(fileId: self.fileId, index: Int(partOffset / self.defaultPartSize), data: partData, bigTotalParts: currentBigTotalParts, bigPart: self.bigParts)
+            self.luxSend(offset: partOffset, size: partSize, part: part, completed: { [weak self] in
                 if let strongSelf = self {
                     strongSelf.uploadingParts.removeValue(forKey: partOffset)?.1.dispose()
                     if strongSelf.pendingHeaderOffsets.isEmpty && strongSelf.uploadingParts.isEmpty {
@@ -418,7 +539,24 @@ final class MultipartUploadManager {
                     }
                     strongSelf.checkState()
                 }
-            }))
+            })
+        }
+    }
+}
+
+/// The same part up to five times, a little later each time. What the server refuses for good is not sent again.
+private func luxRepeatedPart(_ signal: Signal<Void, UploadPartError>, attempt: Int, queue: Queue) -> Signal<Void, UploadPartError> {
+    return signal
+    |> `catch` { error -> Signal<Void, UploadPartError> in
+        switch error {
+        case .invalidMedia:
+            return .fail(error)
+        case .generic:
+            if attempt >= 5 {
+                return .fail(error)
+            }
+            return luxRepeatedPart(signal, attempt: attempt + 1, queue: queue)
+            |> delay(Double(attempt) * 0.7, queue: queue)
         }
     }
 }
@@ -533,7 +671,30 @@ func multipartUpload(network: Network, postbox: Postbox, source: MultipartUpload
                     fetchedResource = .complete()
             }
             
+            // The file of a message that was not sent before may be gone: it would be waited for without an end.
+            let luxFileCheck = MetaDisposable()
+            if case let .resource(resource) = source, resource.resource is LocalFileMediaResource {
+                let exists: Signal<Bool, NoError> = postbox.mediaBox.resourceData(resource.resource, option: .incremental(waitUntilFetchStatus: false))
+                |> filter { data -> Bool in
+                    return data.complete || data.size > 0
+                }
+                |> take(1)
+                |> map { _ -> Bool in
+                    return true
+                }
+                |> timeout(12.0, queue: Queue.concurrentDefaultQueue(), alternate: .single(false))
+                luxFileCheck.set(exists.startStrict(next: { exists in
+                    if !exists {
+                        LuxSendLog.add(en: "the file to send is gone", ru: "файла для отправки больше нет")
+                        subscriber.putError(.generic)
+                    }
+                }))
+            }
+            let luxStart = CFAbsoluteTimeGetCurrent()
+            
+            let luxWaitsUntil = Atomic<Double>(value: 0.0)
             let onFloodWaitError: (String) -> Void = { [weak network] error in
+                let _ = luxWaitsUntil.swap(CFAbsoluteTimeGetCurrent() + 30.0)
                 guard let network else {
                     return
                 }
@@ -549,10 +710,20 @@ func multipartUpload(network: Network, postbox: Postbox, source: MultipartUpload
                 case let .multiplexed(multiplexed, datacenterId, consumerId):
                     return Download.uploadPart(multiplexedManager: multiplexed, datacenterId: datacenterId, consumerId: consumerId, tag: nil, fileId: part.fileId, index: part.index, data: part.data, asBigPart: part.bigPart, bigTotalParts: part.bigTotalParts, useCompression: useCompression, onFloodWaitError: onFloodWaitError)
                 }
+            }, luxOpenSpare: { attempt in
+                // First a new connection, then the other network module, in turns.
+                return network.luxSpareUpload(tag: tag, otherModule: attempt % 2 == 0)
+            }, luxUploadSparePart: { download, part in
+                return download.uploadPart(fileId: part.fileId, index: part.index, data: part.data, asBigPart: part.bigPart, bigTotalParts: part.bigTotalParts, useCompression: useCompression, onFloodWaitError: onFloodWaitError)
+            }, luxIsWaiting: {
+                return CFAbsoluteTimeGetCurrent() < luxWaitsUntil.with { $0 }
             }, progress: { progress in
                 subscriber.putNext(.progress(progress))
             }, completed: { result in
                 if let result = result {
+                    let kilobytes = (result.size + 1023) / 1024
+                    let seconds = String(format: "%.1f", CFAbsoluteTimeGetCurrent() - luxStart)
+                    LuxSendLog.add(en: "\(kilobytes) KB uploaded in \(seconds) s", ru: "\(kilobytes) КБ загружено за \(seconds) с")
                     if let encryptionKey = encryptionKey {
                         let keyDigest = md5(encryptionKey.aesKey + encryptionKey.aesIv)
                         var fingerprint: Int32 = 0
@@ -585,6 +756,7 @@ func multipartUpload(network: Network, postbox: Postbox, source: MultipartUpload
                     }
                     subscriber.putCompletion()
                 } else {
+                    LuxSendLog.add(en: "a file was not uploaded", ru: "файл не загрузился")
                     subscriber.putError(.generic)
                 }
             })
@@ -597,6 +769,7 @@ func multipartUpload(network: Network, postbox: Postbox, source: MultipartUpload
             
             return ActionDisposable {
                 manager.cancel()
+                luxFileCheck.dispose()
                 fetchedResourceDisposable.dispose()
             }
         }

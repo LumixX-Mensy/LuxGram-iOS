@@ -145,7 +145,9 @@ private class AdMessagesHistoryContextImpl {
 
         self.stateValue = State(interPostInterval: nil, messages: [])
 
-        if messageId == nil {
+        if LuxSettings.current.hideAds {
+            self.state.set(.single(State(interPostInterval: nil, messages: [])))
+        } else if messageId == nil {
             self.state.set(CachedState.getCached(postbox: account.postbox, peerId: peerId)
             |> mapToSignal { cachedState -> Signal<State, NoError> in
                 if let cachedState = cachedState, cachedState.timestamp >= Int32(Date().timeIntervalSince1970) - 5 * 60 {
@@ -171,7 +173,8 @@ private class AdMessagesHistoryContextImpl {
     }
     
     func activate() {
-        if self.isActivated {
+        // LuxGram asks for no ads at all when they are hidden.
+        if self.isActivated || LuxSettings.current.hideAds {
             return
         }
         self.isActivated = true
