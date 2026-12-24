@@ -1,0 +1,48 @@
+{
+ "name": "LuxGram",
+ "identifier": "app.luxgram.source",
+ "subtitle": "Telegram, в котором всё бесплатно",
+ "iconURL": "https://raw.githubusercontent.com/LumixX-Mensy/LuxGram-iOS/updates/icon.png",
+ "website": "https://github.com/LumixX-Mensy/LuxGram-iOS",
+ "tintColor": "#8E54FF",
+ "apps": [
+  {
+   "name": "LuxGram",
+   "bundleIdentifier": "app.luxgram.ios",
+   "developerName": "LumixX-Mensy",
+   "subtitle": "Telegram, в котором всё бесплатно",
+   "localizedDescription": "Режим призрака, удалённые сообщения остаются, 10 стилей, кружки и квадраты с ползунком яркости.",
+   "iconURL": "https://raw.githubusercontent.com/LumixX-Mensy/LuxGram-iOS/updates/icon.png",
+   "tintColor": "#8E54FF",
+   "category": "social",
+   "versions": [
+    {
+     "version": "13.5",
+     "buildVersion": "100036",
+     "date": "2026-12-24T02:19:51Z",
+     "localizedDescription": "Сани Деда Мороза при смене аккаунта: пролетают и тянут за собой дугу жидкого стекла. Динамита больше нет.\nПросмотр видео по-новому: стеклянная панель с перемоткой назад и вперёд, маленьким окном и настройками.\nШаг перемотки выбираешь сам: 5, 10, 15, 30 секунд или минута. Кнопки есть и на коротких видео.\nКачество можно выбрать при просмотре фото и видео.\nПароль на отдельный чат и свой режим призрака для отдельного чата.\nЖивые фоны: северное сияние, океан, светлячки, сакура и другие.\nЛюбое видео можно отправить кружочком.\nAndroid и iPhone: у телефона своё название в списке устройств, файл настроек можно закрыть паролем.\niPhone: настройки LuxGram теперь наверху, фото и видео отправляются в исходном качестве, застрявшие кружки и голосовые отправляются снова сами.\niPhone: LuxGram сам проверяет новые сообщения, пока закрыт. Когда именно, решает iOS, поэтому с опозданием.\nНижнюю панель можно вести пальцем: вкладки открываются сразу, не отпуская.\nДва быстрых нажатия на профиль переключают на другой аккаунт.\nПри отправке пересылки можно скрыть имя отправителя и текст поста.\nПлашка над чатом темнее и лучше видна.\nТелефон меньше греется при просмотре видео.\n«Очистить историю» в группах, каналах и обсуждениях теперь удаляет всё у всех участников, в чате любого размера. Сам чат, участники и владелец остаются.\n«Очистить, кроме…»: отмечаешь сообщения, которые остаются, всё остальное удаляется у всех.\nНовый ползунок качества при отправке видео: видно размер и вес каждого варианта, крайний справа «Исходное». Кнопки SD, HD и OS переключают качество одним нажатием.\nПеремотка видео с картинкой: ведёшь по полоске и видишь кадр того места, где остановишься.",
+     "downloadURL": "https://github.com/LumixX-Mensy/LuxGram-iOS/releases/download/build-36/LuxGram-iOS-36.ipa",
+     "size": 91297716,
+     "minOSVersion": "15.0"
+    }
+   ],
+   "appPermissions": {
+    "entitlements": [],
+    "privacy": {
+     "NSCameraUsageDescription": "We need this so that you can take and share photos and videos.",
+     "NSContactsUsageDescription": "LuxGram stores your contacts in the encrypted cloud of Telegram to let you connect with your friends across all your devices.",
+     "NSFaceIDUsageDescription": "You can use Face ID to unlock the app.",
+     "NSLocationAlwaysUsageDescription": "When you send your location to your friends, LuxGram needs access to show them a map. You also need this to send locations from an Apple Watch.",
+     "NSLocationWhenInUseUsageDescription": "When you send your location to your friends, LuxGram needs access to show them a map.",
+     "NSMicrophoneUsageDescription": "We need this so that you can record and share voice messages and videos with sound.",
+     "NSMotionUsageDescription": "When you send your location to your friends, LuxGram needs access to show them a map.",
+     "NSPhotoLibraryAddUsageDescription": "We need this so that you can share photos and videos from your photo library.",
+     "NSPhotoLibraryUsageDescription": "We need this so that you can share photos and videos from your photo library.",
+     "NSSiriUsageDescription": "You can use Siri to send messages.",
+     "NSSpeechRecognitionUsageDescription": "We need this to transcribe audio messages on your request."
+    }
+   }
+  }
+ ],
+ "news": []
+}
